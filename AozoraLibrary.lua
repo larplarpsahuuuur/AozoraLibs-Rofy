@@ -3914,16 +3914,19 @@ end
 --       SaveKey = true, FileName = "Key",                    -- 通ったキーを保存し、次回は聞かない (キーが変わったらまた聞く)
 --       CaseSensitive = true, Masked = false,                -- 大文字小文字を区別 / 入力を ● で隠す
 --       KeyLink = "https://...",                             -- Get key ボタンでコピーするリンク
+--                                                            -- 関数なら押した時に呼んで、返った URL をコピー (return url, 失敗の理由)
 --       Discord = "abcd123",                                 -- Discord ボタン (省略すると Window の Discord.Invite)
 --       Links = { { Name = "website", Url = "https://..." } }, -- 下に並ぶリンク (押すとコピー)
 --       MaxAttempts = 5, Cooldown = 10,                      -- 間違えすぎたら少し待たせる
 --       Validate = function(key) return true end,            -- 自前の判定 (API など)。nil を返すと Key で判定
+--                                                            -- return false, "理由" で、その理由を入力の下に出す
 --       Placeholder / NoteTitle / GetKeyText / EmptyText / WrongText / SuccessText / Footer   (表示する文字)
 --       Links の各項目には Icon = "link" / "external" / "star" などアイコンの名前も書ける
 --       Logo = 画像 ID, Blur = true, AllowClose = true,
 --       OnSuccess = function(key) end, OnFail = function(key, tries) end,
 --   } })
 --   正しいキーが入るまで CreateWindow は止まる。閉じると error で止まる
+--   ウィンドウを作らずにキーの画面だけ出すなら Aozora:KeySystem({ ...KeySettings と同じ... })
 -- ========================================================================
 function Window:_keySystem(o)
     local ks = type(o.KeySettings) == "table" and o.KeySettings or {}
@@ -3960,26 +3963,30 @@ function Window:_keySystem(o)
         end
         ready = true
     end
+    -- 通ったか と、通らなかった理由 (Validate が 2 つ目に返した文字)
     local function check(input)
         if norm(input) == "" then return false end
         if type(ks.Validate) == "function" then
-            local ok, r = pcall(ks.Validate, input)
-            if ok and r ~= nil then return r == true end
+            local ok, r, why = pcall(ks.Validate, input)
+            if ok and r ~= nil then return r == true, type(why) == "string" and why or nil end
         end
         return keys[norm(input)] == true
     end
 
-    -- 保存したキーがまだ通るなら、聞かずに進む
+    -- 保存したキーがまだ通るなら、聞かずに進む (通らなければ、その理由を出して聞く)
+    local savedWhy
     if ks.SaveKey ~= false and type(isfile) == "function" and type(readfile) == "function" then
         local ok, exists = pcall(isfile, keyPath)
         if ok and exists then
             local okRead, saved = pcall(readfile, keyPath)
             if okRead and saved then
                 loadKeys()
-                if check(saved) then
+                local pass, why = check(saved)
+                if pass then
                     safeCall(ks.OnSuccess, norm(saved))
                     return true
                 end
+                savedWhy = why
             end
         end
     end
@@ -4227,7 +4234,21 @@ function Window:_keySystem(o)
             pill.MouseButton1Down:Connect(function() tween(pillScale, { Scale = 0.94 }, 0.1) end)
             pill.MouseButton1Up:Connect(function() tween(pillScale, { Scale = 1 }, 0.4, Enum.EasingStyle.Back) end)
             pill.MouseButton1Click:Connect(function()
-                if l.Url then copy(l.Url, string.lower(l.Name or "link")) end
+                local url = l.Url
+                -- Url が関数なら押した時に取りに行く (KeyForge の getKeyUrl など)
+                if type(url) == "function" then
+                    if l._busy then return end
+                    l._busy = true
+                    say("loading")
+                    local ok, u, why = pcall(url)
+                    l._busy = false
+                    if not ok or type(u) ~= "string" or u == "" then
+                        say(tostring(ok and why or "could not get the link"), Theme.Error)
+                        return
+                    end
+                    url = u
+                end
+                if url then copy(url, string.lower(l.Name or "link")) end
                 safeCall(l.Callback)
             end)
         end
@@ -4303,7 +4324,7 @@ function Window:_keySystem(o)
         end
         setBusy(true)
         say("checking")
-        local ok = check(input)
+        local ok, why = check(input)
         setBusy(false)
         if ok then
             -- 送るボタンがチェックに変わって、入力の縁が光る
@@ -4347,7 +4368,7 @@ function Window:_keySystem(o)
                 end
             end)
         else
-            say(ks.WrongText or "invalid key", Theme.Error)
+            say(why or ks.WrongText or "invalid key", Theme.Error)
         end
     end
     send.MouseButton1Click:Connect(submit)
@@ -4373,7 +4394,10 @@ function Window:_keySystem(o)
 
     -- 鍵を読み込む (URL の時は少し時間がかかる)
     task.spawn(function()
-        if ready then return end
+        if ready then
+            if savedWhy then say(savedWhy, Theme.Error) end
+            return
+        end
         say("loading")
         loadKeys()
         if not done and status.Text == "loading" then say("") end
@@ -4405,6 +4429,30 @@ function Window:_keySystem(o)
     end)
     task.wait(passed and 0.25 or 0.5)
     return passed
+end
+
+-- キーの画面だけを出す (ウィンドウは作らない)。通れば true、閉じれば false を返すまで止まる
+--   local ok = Aozora:KeySystem({ Title = "My Hub", Validate = function(key) ... end, FolderName = "MyHub", ... })
+--   書ける物は KeySettings と同じ + Theme / FolderName (保存したキーの置き場所) / Parent
+--   ローダーで先にキーを聞いて、通ってから本体を読む時に使う (KeyForge などの外のキーシステム)
+function Lib:KeySystem(ks)
+    ks = type(ks) == "table" and ks or {}
+    if ks.Theme ~= nil then Lib:SetTheme(ks.Theme) end
+    setupIcons(ks)
+    local gui = new("ScreenGui", {
+        Name = "AozoraKey", ResetOnSpawn = false, IgnoreGuiInset = true,
+        ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 110,
+    })
+    guiParent(gui, ks.Parent)
+    local host = setmetatable({ Gui = gui, _config = { FolderName = ks.FolderName }, _destroyed = false }, Window)
+    local ok, passed = pcall(Window._keySystem, host, { Name = ks.Title or ks.Name, KeySettings = ks })
+    -- 閉じる動きが終わってから消す
+    task.delay(0.6, function() pcall(gui.Destroy, gui) end)
+    if not ok then
+        warn("[Aozora] key system: " .. tostring(passed))
+        return false
+    end
+    return passed == true
 end
 
 function Window:Dialog(o)
