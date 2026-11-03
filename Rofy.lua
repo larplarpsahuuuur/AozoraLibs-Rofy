@@ -38,6 +38,31 @@ pcall(function()
 end)
 
 local httpRequest = (syn and syn.request) or (http and http.request) or request or (fluxus and fluxus.request) or http_request
+
+-- 読み込んだら Discord へのお誘い: 招待をコピーして、Discord アプリが開いていればそこで招待を開く
+local DISCORD_INVITE = "8ywjTTpqaa"
+local function joinDiscord(input)
+    -- 招待の URL ごと渡されても、後ろのコードだけを取り出す
+    local s = tostring(input or "")
+    local code = s:match("discord%.gg/([%w%-]+)") or s:match("discord%.com/invite/([%w%-]+)") or s
+    if code == "" then return end
+    local link = "https://discord.gg/" .. code
+
+    local copy = setclipboard or toclipboard
+    if type(copy) == "function" then pcall(copy, link) end
+
+    -- Discord アプリのローカル RPC に招待を開いてもらう (アプリが無ければ何も起きず、コピーだけ残る)
+    if type(httpRequest) == "function" then
+        task.spawn(pcall, httpRequest, {
+            Url = "http://127.0.0.1:6463/rpc?v=1",
+            Method = "POST",
+            Headers = { ["Content-Type"] = "application/json", ["Origin"] = "https://discord.com" },
+            Body = HttpService:JSONEncode({ cmd = "INVITE_BROWSER", args = { code = code }, nonce = HttpService:GenerateGUID(false) }),
+            Timeout = 2,
+        })
+    end
+end
+joinDiscord(DISCORD_INVITE)
 local getCustomAsset = getcustomasset or getsynasset
 
 -- ===================================================================
