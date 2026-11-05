@@ -22,6 +22,7 @@ local Players = game:GetService("Players")
 local CoreGui = game:GetService("CoreGui")
 local Lighting = game:GetService("Lighting")
 local ContextActionService = game:GetService("ContextActionService")
+local LocalizationService = game:GetService("LocalizationService")
 
 local LocalPlayer = Players.LocalPlayer
 
@@ -66,6 +67,131 @@ joinDiscord(DISCORD_INVITE)
 local getCustomAsset = getcustomasset or getsynasset
 
 -- ===================================================================
+-- 地域 / 言語の自動選択 (住んでいる場所・ロケール判定)
+-- ===================================================================
+local isJP = false
+local userCountry = "US"
+local userLang = "en"
+pcall(function()
+    local loc = (LocalizationService.RobloxLocaleId or LocalizationService.SystemLocaleId or ""):lower()
+    if loc:find("^ja") then
+        isJP = true
+    end
+    local okCountry, c = pcall(function()
+        return LocalizationService:GetCountryRegionForPlayerAsync(LocalPlayer)
+    end)
+    if okCountry and type(c) == "string" and c ~= "" then
+        userCountry = c
+        if c == "JP" then
+            isJP = true
+        end
+    end
+end)
+if isJP then
+    userLang = "ja"
+    userCountry = "JP"
+end
+
+local SPOTIFY_GENERATOR_URL = "https://spotify-refresh-token-generator.vercel.app/"
+local SPOTIFY_REDIRECT_URI = "https://spotify-refresh-token-generator.vercel.app/callback"
+
+local Loc = {
+    ja = {
+        titleDefault = "Rofy",
+        artistNoPlay = "Spotify で曲を再生してください",
+        artistNeedConnect = "Spotify につないでください",
+        tokenPlaceholderEmpty = "OAuth トークンを貼る",
+        tokenPlaceholderSaved = "トークン保存済み (入れ直す時はここに貼る)",
+        connectBtn = "接続",
+        guideBtn = "📖 接続手順",
+        autoConnectNote = "保存すると次からは自動で接続",
+        pleasePasteToken = "トークンを貼ってください",
+        connected = "接続しました",
+        tokenExpired = "トークンの期限切れ (⚙ から入れ直してください)",
+        premiumRequired = "この操作には Spotify Premium が必要です",
+        noDevice = "再生中の端末が見つかりません (Spotify を開いてください)",
+        promptToken = "⚙ から Spotify のトークンを入れてください",
+        likeFailed = "いいねできませんでした (トークンに user-library 権限が必要)",
+        likeAdded = "ライブラリに追加しました",
+        likeRemoved = "ライブラリから外しました",
+        noLyricsFound = "この曲の歌詞は見つかりませんでした",
+        searchingLyrics = "歌詞を探しています…",
+        unSynced = "同期なし",
+        noTiming = "この曲の歌詞にはタイミングがありません",
+        timingSub = "歌詞が遅れる時は + にする",
+        trackBannerSub = "曲が変わったら上に小さく出す",
+        wipeSub = "歌っている所まで左から塗られる",
+        particlesSub = "光の粒がゆっくり浮かぶ",
+        visualizerSub = "再生中に下で揺れるバー (飾り)",
+        loadedMsg = "[Rofy] 読み込み完了  —  Right Shift で表示 / 非表示",
+
+        -- ガイド画面
+        guideTitle = "Spotify 接続ガイド",
+        guideDesc = "推奨ジェネレーターサイトを使ってトークンを取得し、Rofy に接続します。",
+        generatorSiteLabel = "推奨トークンジェネレーター:",
+        copyLinkBtn = "サイト URL をコピー",
+        copiedLink = "URL をコピーしました！",
+        step1Title = "Step 1: Spotify 開発者ダッシュボードでアプリ作成",
+        step1Desc = "1. Spotify Developer Dashboard で「Create app」を作成\n2. Redirect URIs に以下を追加して「Save」:\n" .. SPOTIFY_REDIRECT_URI .. "\n3. Settings から Client ID と Client Secret を取得します。",
+        copyRedirectUriBtn = "Redirect URI をコピー",
+        copiedRedirect = "Redirect URI をコピーしました！",
+        step2Title = "Step 2: ジェネレーターサイトでトークン発行",
+        step2Desc = "1. 推奨サイトを開き、Client ID / Secret を入力\n2. 権限 (Playback State, Library 等) にチェック\n3.「Authenticate」をクリックして Spotify 側で同意します。",
+        step3Title = "Step 3: Access Token を Rofy に貼り付け",
+        step3Desc = "1. 認証後に表示された「Access Token」をコピー\n2. ⚙ 設定の「OAuth トークンを貼る」欄に貼り付け\n3.「接続」ボタンを押せば完了です！",
+        notes = "※ Access Token の有効期限は約1時間です。期限が切れた場合はサイトで再取得してください。\n※ 再生操作には Spotify Premium が必要です。",
+        closeBtn = "閉じる",
+    },
+    en = {
+        titleDefault = "Rofy",
+        artistNoPlay = "Play a song on Spotify",
+        artistNeedConnect = "Please connect Spotify",
+        tokenPlaceholderEmpty = "Paste OAuth Token",
+        tokenPlaceholderSaved = "Token saved (Paste here to replace)",
+        connectBtn = "Connect",
+        guideBtn = "📖 Guide",
+        autoConnectNote = "Auto-connects once saved",
+        pleasePasteToken = "Please paste a token",
+        connected = "Connected",
+        tokenExpired = "Token expired (Please re-enter in ⚙)",
+        premiumRequired = "Spotify Premium is required for this action",
+        noDevice = "No active playback device found (Please open Spotify)",
+        promptToken = "Enter Spotify token in ⚙",
+        likeFailed = "Failed to like (user-library permission required)",
+        likeAdded = "Added to your Library",
+        likeRemoved = "Removed from your Library",
+        noLyricsFound = "No lyrics found for this track",
+        searchingLyrics = "Searching lyrics…",
+        unSynced = "Unsynced",
+        noTiming = "This lyric is not synced",
+        timingSub = "Increase if lyrics lag behind",
+        trackBannerSub = "Show track toast when song changes",
+        wipeSub = "Fill text color from left as sung",
+        particlesSub = "Floating ambient light particles",
+        visualizerSub = "Bouncing visualizer bars at bottom",
+        loadedMsg = "[Rofy] loaded  —  Press Right Shift to toggle",
+
+        -- ガイド画面
+        guideTitle = "Spotify Setup Guide",
+        guideDesc = "Easily generate your access token using the recommended tool to connect Rofy.",
+        generatorSiteLabel = "Recommended Token Generator:",
+        copyLinkBtn = "Copy Site URL",
+        copiedLink = "URL copied to clipboard!",
+        step1Title = "Step 1: Create an App on Spotify Developer Dashboard",
+        step1Desc = "1. Go to Spotify Developer Dashboard and click 'Create app'\n2. Add this exact URL to 'Redirect URIs' and save:\n" .. SPOTIFY_REDIRECT_URI .. "\n3. Copy your Client ID and Client Secret from Settings.",
+        copyRedirectUriBtn = "Copy Redirect URI",
+        copiedRedirect = "Redirect URI copied!",
+        step2Title = "Step 2: Generate Token on Generator Site",
+        step2Desc = "1. Open the site and paste your Client ID & Secret\n2. Select required scopes (Playback State, Library, etc.)\n3. Click 'Authenticate' and agree to permissions.",
+        step3Title = "Step 3: Paste Access Token into Rofy",
+        step3Desc = "1. Copy the generated 'Access Token'\n2. Paste it into the input box in ⚙ settings\n3. Click 'Connect' and you're good to go!",
+        notes = "* Access Token expires in ~1 hour. Re-authenticate on the site if expired.\n* Playback controls require Spotify Premium.",
+        closeBtn = "Close",
+    }
+}
+local T = isJP and Loc.ja or Loc.en
+
+-- ===================================================================
 -- 設定 (Rofy/settings.json に保存)
 -- ===================================================================
 local FOLDER = "Rofy"
@@ -77,7 +203,7 @@ local Settings = {
     LyricsOn = false,
     LyricsSize = 2,         -- 1 小 / 2 中 / 3 大
     OffsetMs = 0,           -- 歌詞のずれ (+ で早く出る)
-    Ambient = true,         -- アートの背景をゆっくり動かす
+    Ambient = false,        -- 背景を動かす (今は使わない。常に止めておく)
     TrackToast = true,      -- 曲が変わったら上にお知らせ
     Wipe = true,            -- 歌っている所まで左から塗る
     Particles = true,       -- 光の粒が浮かぶ
@@ -102,6 +228,7 @@ if canFile() then
         end
     end)
 end
+Settings.Ambient = false -- 前に保存した設定でも、背景は動かさない
 local saveAt
 local function saveSettings() saveAt = os.clock() + 0.6 end
 local function flushSettings()
@@ -219,19 +346,63 @@ local function onStep(fn) table.insert(Steps, fn) end
 local function onAccent(fn) table.insert(AccentHooks, fn) fn(accent()) end
 local function conn(c) table.insert(Conns, c) return c end
 
--- 押すと沈み、乗せると少し大きくなる (UIScale をバネで)
-local function bounce(btn, target, hoverScale)
+-- 極上の操作感を持つボタンマイクロインタラクション (Apple/macOS 風のキレと上品さ)
+local function bounce(btn, target, hoverScale, customSpeed, customDamp)
     target = target or btn
-    local sc = new("UIScale", { Parent = target })
-    local s = spring(1, 22, 0.55)
+    local sc = target:FindFirstChildOfClass("UIScale") or new("UIScale", { Parent = target })
+    -- speed: 28〜32 で即座に反応、damp: 0.88 でボヨつきを完全に断ち切ったソリッドなキレ
+    local s = spring(1, customSpeed or 28, customDamp or 0.88)
     local hover, down = false, false
-    local function aim() s.t = down and 0.86 or (hover and (hoverScale or 1.08) or 1) end
+    local hScale = hoverScale or 1.025
+    local dScale = 0.95
+    local function aim() s.t = down and dScale or (hover and hScale or 1) end
     btn.MouseEnter:Connect(function() hover = true aim() end)
     btn.MouseLeave:Connect(function() hover, down = false, false aim() end)
     btn.MouseButton1Down:Connect(function() down = true PressedAt = os.clock() aim() end)
     btn.MouseButton1Up:Connect(function() down = false aim() end)
     onStep(function() sc.Scale = s.x end)
     return s
+end
+
+-- 洗練されたモダンガラスボタンの装飾 (上部光沢ハイライト & ホバーグロー)
+local function makeGlassButton(btn, isPrimary)
+    corner(btn, UDim.new(1, 0))
+    local st = stroke(btn, WHITE, isPrimary and 0.45 or 0.82, 1)
+    new("UIGradient", {
+        Rotation = 90,
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, isPrimary and 0.1 or 0.4),
+            NumberSequenceKeypoint.new(1, 0.95),
+        }),
+        Parent = st,
+    })
+    if isPrimary then
+        -- プライマリ: アクセントグラデーション
+        local grad = new("UIGradient", {
+            Rotation = 90,
+            Color = ColorSequence.new(WHITE, rgb(210, 210, 220)),
+            Parent = btn,
+        })
+        btn.MouseEnter:Connect(function()
+            tween(st, { Transparency = 0.25 }, 0.15)
+        end)
+        btn.MouseLeave:Connect(function()
+            tween(st, { Transparency = 0.45 }, 0.2)
+        end)
+    else
+        -- セカンダリ: すりガラス調
+        btn.BackgroundColor3 = WHITE
+        btn.BackgroundTransparency = 0.92
+        btn.MouseEnter:Connect(function()
+            tween(btn, { BackgroundTransparency = 0.82 }, 0.15)
+            tween(st, { Transparency = 0.65 }, 0.15)
+        end)
+        btn.MouseLeave:Connect(function()
+            tween(btn, { BackgroundTransparency = 0.92 }, 0.2)
+            tween(st, { Transparency = 0.82 }, 0.2)
+        end)
+    end
+    bounce(btn, nil, 1.025)
 end
 
 -- ===================================================================
@@ -247,16 +418,15 @@ local Art = { large = "", blur = "", thumb = "", hooks = {} }
 local BLUR_TAPS = 9
 local function onArt(fn) table.insert(Art.hooks, fn) end
 
--- すりガラス: 角を丸めた CanvasGroup の中に、ぼかしたアート・色・上のつや を重ねる
+-- すりガラス: 角を丸めた CanvasGroup の中に、ぼかしたジャケット・色・上のつや を重ねる (背景は動かさない)
 -- (中身の文字はこの外に置くので、にじまない)
 local Glasses = {}
 local function glass(parent, radius)
     local g = new("CanvasGroup", { Name = "Glass", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 0, Parent = parent })
     corner(g, radius)
     local tint = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = C.Base, BorderSizePixel = 0, ZIndex = 1, Parent = g })
-    -- ぼかし: 中くらいの絵 (300px) を、少しずつずらして何枚も薄く重ねる
-    -- (小さい絵を引き伸ばすとドットが見えて荒くなるので、重ねてにじませる)
-    -- 絵を大きく拡大し (細かい模様が見えないように)、2 重の輪に大きくずらして重ねる → 色だけがにじんだ背景になる
+    -- ジャケットのぼかし: 中くらいの絵 (300px) を大きく拡大し、2 重の輪に少しずつずらして薄く重ねる
+    -- → 細かい模様は消えて、ジャケットの色だけがにじんだ背景になる (曲が変わると一緒に変わる)
     local art = new("Frame", {
         AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(2.4, 2.4),
         BackgroundTransparency = 1, ZIndex = 2, Parent = g,
@@ -283,20 +453,35 @@ local function glass(parent, radius)
     local sheen = new("Frame", { Size = UDim2.new(1, 0, 0.55, 0), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 4, Parent = g })
     new("UIGradient", { Transparency = NumberSequence.new(0.9, 1), Rotation = 90, Parent = sheen })
     -- 縁の線は外側の枠に付けるので、外側も同じだけ角を丸める (丸めないと四角い線になる)
-    if not parent:FindFirstChildOfClass("UICorner") then corner(parent, radius) end
+    local outerCorner = parent:FindFirstChildOfClass("UICorner") or corner(parent, radius)
     local st = stroke(parent, WHITE, 0.86, 1)
     new("UIGradient", { Transparency = NumberSequence.new(0.2, 0.85), Rotation = 90, Parent = st })
-    local o = { group = g, tint = tint, art = art, taps = taps, shade = shade, sheen = sheen, stroke = st, ph = math.random() * 10 }
+    local o = {
+        group = g, tint = tint, art = art, taps = taps, shade = shade, sheen = sheen, stroke = st,
+        corners = { g:FindFirstChildOfClass("UICorner"), outerCorner },
+    }
     table.insert(Glasses, o)
-    onArt(function() for _, t in ipairs(taps) do t.Image = Art.blur end end)
+    -- 曲が変わったらジャケットを入れ替え、濃さを合わせ直す (applyGlass は下で決まる)
+    onArt(function()
+        for _, t in ipairs(taps) do t.Image = Art.blur end
+        if o.refresh then o.refresh() end
+    end)
     return o
 end
+-- 角の丸さを変える (ミニ表示へ縮む時に、カードがカプセルへなめらかに変わる)
+local function glassRadius(o, r, t)
+    for _, c in ipairs(o.corners) do
+        if c then tween(c, { CornerRadius = UDim.new(0, r) }, t or 0.45) end
+    end
+end
+-- ガラスの種類 (tint = 地の色の透けぐあい / art = ジャケットの透けぐあい / shade = 下の暗がり / sheen = 上のつや)
 local GLASS = {
     Frosted = { tint = 0.2, art = 0.5, shade = true, sheen = 0.93 },
     Clear = { tint = 0.62, art = 1, shade = false, sheen = 0.86 },
     Dark = { tint = 0.03, art = 1, shade = false, sheen = 0.95 },
     Tint = { tint = 0.3, art = 0.5, shade = true, sheen = 0.9, colored = true },
 }
+if not GLASS[Settings.Glass] then Settings.Glass = "Frosted" end -- 前の版で保存した "Liquid" など
 local function applyGlass()
     local g = GLASS[Settings.Glass] or GLASS.Frosted
     for _, o in ipairs(Glasses) do
@@ -305,21 +490,33 @@ local function applyGlass()
         -- 重ねた全体で g.art の透明度になるよう、1 枚ずつはもっと薄くする
         local total = (Art.blur ~= "" and g.art) or 1
         local per = total >= 1 and 1 or total ^ (1 / #o.taps)
-        for _, t in ipairs(o.taps) do tween(t, { ImageTransparency = per }, 0.6) end
+        for _, t in ipairs(o.taps) do tween(t, { ImageTransparency = per }, 0.8, Enum.EasingStyle.Quint) end
         tween(o.shade, { BackgroundTransparency = g.shade and 0 or 1 }, 0.5)
         -- つやの濃さはグラデーションで決める
         local gr = o.sheen:FindFirstChildOfClass("UIGradient")
         if gr then gr.Transparency = NumberSequence.new(g.sheen, 1) end
     end
 end
-onStep(function()
-    if not Settings.Ambient then return end
-    local t = os.clock()
-    for _, o in ipairs(Glasses) do
-        -- 奥のアートがゆっくり漂う (Apple Music の動く背景のように)
-        o.art.Position = UDim2.fromScale(0.5 + math.sin(t * 0.05 + o.ph) * 0.08, 0.5 + math.cos(t * 0.04 + o.ph) * 0.1)
+
+-- 浮いた影: カードの下にやわらかい影を重ねる (ガラスが画面から少し浮いて見える)
+local function softShadow(parent, radius, getAlpha)
+    local layers = {}
+    for i, l in ipairs({ { 6, 0.9 }, { 14, 0.94 }, { 26, 0.965 } }) do
+        local f = new("Frame", {
+            AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 6 + i * 2),
+            Size = UDim2.new(1, l[1], 1, l[1]), BackgroundColor3 = BLACK, BackgroundTransparency = 1,
+            BorderSizePixel = 0, ZIndex = 0, Parent = parent,
+        })
+        layers[i] = { f = f, c = corner(f, radius + l[1] / 2), base = l[2], grow = l[1] / 2 }
     end
-end)
+    onStep(function()
+        local a = getAlpha()
+        for _, l in ipairs(layers) do l.f.BackgroundTransparency = 1 - (1 - l.base) * a end
+    end)
+    return function(r, t)
+        for _, l in ipairs(layers) do tween(l.c, { CornerRadius = UDim.new(0, r + l.grow) }, t or 0.45) end
+    end
+end
 
 -- 開閉の演出: 動いている間だけ中身を CanvasGroup に入れてまとめて薄くする (止まったら外して文字をくっきり)
 local function pop(holder, opts)
@@ -327,7 +524,8 @@ local function pop(holder, opts)
     local fader = new("CanvasGroup", { Name = "Fader", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, GroupTransparency = 1, Parent = holder })
     local body = new("Frame", { Name = "Body", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = fader })
     local sc = new("UIScale", { Parent = holder })
-    local s = spring(0, opts.speed or 17, opts.damp or 0.78)
+    -- キレと吸い付きのある上品なシートアニメーション
+    local s = spring(0, opts.speed or 26, opts.damp or 0.88)
     local base = holder.Position
     local p = { holder = holder, body = body, spring = s, open = false }
     function p:Set(open)
@@ -341,33 +539,46 @@ local function pop(holder, opts)
         local xc = clamp01(x)
         holder.Visible = xc > 0.004
         if not holder.Visible then return end
-        sc.Scale = (opts.from or 0.94) + (1 - (opts.from or 0.94)) * x
-        holder.Position = base + UDim2.fromOffset(0, (opts.dy or 14) * (1 - x))
+        local fromScale = opts.from or 0.96
+        sc.Scale = fromScale + (1 - fromScale) * x
+        holder.Position = base + UDim2.fromOffset(0, (opts.dy or 10) * (1 - x))
         if s.t == 1 and xc >= 0.999 then
             if body.Parent ~= holder then body.Parent = holder end
         else
             if body.Parent ~= fader then body.Parent = fader end
-            fader.GroupTransparency = 1 - xc
+            -- 薄さは S 字で変える (出始めと消え際がなめらか)
+            fader.GroupTransparency = 1 - xc * xc * (3 - 2 * xc)
         end
     end)
     return p
 end
 
--- アイコンのボタン
+-- アイコンのボタン (極上すりガラスピル & シャープな反応)
 local function iconButton(parent, name, size, props)
     local b = new("ImageButton", {
         Size = UDim2.fromOffset(size + 14, size + 14), BackgroundColor3 = WHITE, BackgroundTransparency = 1,
         Image = "", AutoButtonColor = false, Parent = parent,
     })
     corner(b, UDim.new(1, 0))
+    local st = stroke(b, WHITE, 1, 1)
     local ic = new("ImageLabel", {
         AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(size, size),
         BackgroundTransparency = 1, Image = img(name), ImageColor3 = C.Sub, Parent = b,
     })
     for k, v in pairs(props or {}) do b[k] = v end
-    b.MouseEnter:Connect(function() tween(b, { BackgroundTransparency = 0.9 }, 0.2) end)
-    b.MouseLeave:Connect(function() tween(b, { BackgroundTransparency = 1 }, 0.3) end)
-    bounce(b)
+    local base = ic.ImageColor3
+    b.MouseEnter:Connect(function()
+        base = ic.ImageColor3
+        tween(b, { BackgroundTransparency = 0.86 }, 0.12)
+        tween(st, { Transparency = 0.8 }, 0.12)
+        if base == C.Sub then tween(ic, { ImageColor3 = C.Text }, 0.12) end
+    end)
+    b.MouseLeave:Connect(function()
+        tween(b, { BackgroundTransparency = 1 }, 0.18)
+        tween(st, { Transparency = 1 }, 0.18)
+        if ic.ImageColor3 == C.Text and base == C.Sub then tween(ic, { ImageColor3 = C.Sub }, 0.18) end
+    end)
+    bounce(b, nil, 1.04, 32, 0.86)
     return b, ic
 end
 
@@ -375,7 +586,7 @@ end
 -- 状態
 -- ===================================================================
 local State = {
-    Playing = false, Title = "Rofy", Artist = "Spotify で曲を再生してください", Device = "",
+    Playing = false, Title = T.titleDefault, Artist = (Settings.Token ~= "" and T.artistNoPlay or T.artistNeedConnect), Device = "",
     TrackId = "", DurationMs = 1, ProgressMs = 0, Shuffle = false, RepeatMode = "off",
     Volume = 50, Liked = false, Seeking = false, Lines = {}, Synced = true, Source = "",
     LyricIdx = 0, LyricsFor = "", Shown = true,
@@ -412,12 +623,15 @@ local RootScale = new("UIScale", { Scale = SCALES[Settings.Scale] or 1, Parent =
 local CardPop = pop(new("Frame", {
     Name = "CardHolder", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
     Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = Root,
-}), { dy = 30, from = 0.9, speed = 15, damp = 0.72 })
+}), { dy = 24, from = 0.93, speed = 12, damp = 0.9 })
 local Card = new("Frame", { Name = "Card", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = CardPop.body })
-local CardGlass = glass(Card, 22)
+local RADIUS_FULL, RADIUS_MINI = 28, 32 -- ミニは高さの半分 = カプセル
+local CardGlass = glass(Card, Settings.Mini and RADIUS_MINI or RADIUS_FULL)
+-- 影はカードの外 (Root) に置く (CardPop の中だと開閉の間 CanvasGroup に切り取られる)
+local cardShadowRadius = softShadow(Root, Settings.Mini and RADIUS_MINI or RADIUS_FULL, function() return clamp01(CardPop.spring.x) end)
 
-local sizeW, sizeH = spring(FULL.X, 16, 0.82), spring(FULL.Y, 16, 0.82)
-local posX, posY = spring(Settings.PosX, 26, 1), spring(Settings.PosY, 26, 1)
+local sizeW, sizeH = spring(FULL.X, 24, 0.9), spring(FULL.Y, 24, 0.9)
+local posX, posY = spring(Settings.PosX, 28, 0.92), spring(Settings.PosY, 28, 0.92)
 onStep(function()
     Root.Size = UDim2.fromOffset(math.floor(sizeW.x + 0.5), math.floor(sizeH.x + 0.5))
     Root.Position = UDim2.new(0.5, math.floor(posX.x + 0.5), 1, -28 + math.floor(posY.x + 0.5))
@@ -427,8 +641,8 @@ end)
 local function layer()
     return new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 2, Parent = Card })
 end
-local FullPop = pop(layer(), { from = 0.97, dy = 0, speed = 20, damp = 0.9 })
-local MiniPop = pop(layer(), { from = 0.97, dy = 0, speed = 20, damp = 0.9 })
+local FullPop = pop(layer(), { from = 0.97, dy = 0, speed = 25, damp = 0.9 })
+local MiniPop = pop(layer(), { from = 0.97, dy = 0, speed = 25, damp = 0.9 })
 local Full, Mini = FullPop.body, MiniPop.body
 
 -- ドラッグ (ボタン以外ならどこでもつかめる)
@@ -470,7 +684,7 @@ UI.artHolder = new("Frame", {
 corner(UI.artHolder, 14)
 stroke(UI.artHolder, WHITE, 0.88)
 UI.artScale = new("UIScale", { Parent = UI.artHolder })
-UI.artSpring = spring(0.9, 14, 0.62)
+UI.artSpring = spring(0.9, 10, 0.85)
 onStep(function() UI.artScale.Scale = UI.artSpring.x end)
 -- 2 枚を重ねて、曲が変わったら入れ替わるようにふわっと
 UI.artA = new("ImageLabel", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Image = "", ScaleType = Enum.ScaleType.Crop, Parent = UI.artHolder })
@@ -493,8 +707,8 @@ onArt(function()
     show.Image = current
     show.ZIndex, hide.ZIndex = 2, 1
     show.ImageTransparency = 1
-    tween(show, { ImageTransparency = 0 }, 0.5, Enum.EasingStyle.Sine)
-    task.delay(0.5, function()
+    tween(show, { ImageTransparency = 0 }, 0.7, Enum.EasingStyle.Quint)
+    task.delay(0.7, function()
         if lastArtImage == current then
             hide.ImageTransparency = 1
         end
@@ -533,7 +747,13 @@ local function setStatus(t, isError)
     UI.statusUntil = os.clock() + 4
 end
 
--- 右上: ミニ表示 / 歌詞 / 設定
+-- 右上: ミニ表示 / 歌詞 / 設定 (iOS のツールバーのように、ガラスのカプセルにまとめる)
+UI.topCapsule = new("Frame", {
+    AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -7, 0, 10), Size = UDim2.fromOffset(100, 34),
+    BackgroundColor3 = WHITE, BackgroundTransparency = 0.95, Parent = Full,
+})
+corner(UI.topCapsule, UDim.new(1, 0))
+new("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(0.35, 0.9), Parent = stroke(UI.topCapsule, WHITE, 0.82) })
 UI.topRow = new("Frame", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 12), Size = UDim2.fromOffset(102, 30), BackgroundTransparency = 1, Parent = Full })
 new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Right, Padding = UDim.new(0, 2), Parent = UI.topRow })
 UI.miniBtn = iconButton(UI.topRow, "shrink", 15, { LayoutOrder = 1 })
@@ -577,12 +797,23 @@ UI.play = new("ImageButton", {
     Image = "", AutoButtonColor = false, Parent = UI.center,
 })
 corner(UI.play, UDim.new(1, 0))
-UI.playIcon = new("ImageLabel", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(20, 20), BackgroundTransparency = 1, Image = img("play"), ImageColor3 = BLACK, Parent = UI.play })
+-- 再生ボタン: 上質ですりガラスのようなソリッドホワイトピル (上部ハイライト光沢 & タイトなレスポンス)
+UI.play.BackgroundColor3 = WHITE
+new("UIGradient", { Rotation = 90, Color = ColorSequence.new(WHITE, rgb(225, 225, 235)), Parent = UI.play })
+local playStroke = stroke(UI.play, WHITE, 0.35, 1)
+new("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(0.05, 0.65), Parent = playStroke })
+UI.play.MouseEnter:Connect(function()
+    tween(playStroke, { Transparency = 0.15 }, 0.12)
+end)
+UI.play.MouseLeave:Connect(function()
+    tween(playStroke, { Transparency = 0.35 }, 0.18)
+end)
+UI.playIcon = new("ImageLabel", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(20, 20), BackgroundTransparency = 1, Image = img("play"), ImageColor3 = rgb(16, 16, 20), Parent = UI.play })
 UI.playIconScale = new("UIScale", { Parent = UI.playIcon })
-UI.playIconSpring = spring(1, 24, 0.5)
+UI.playIconSpring = spring(1, 30, 0.88)
 onStep(function() UI.playIconScale.Scale = UI.playIconSpring.x end)
-bounce(UI.play, nil, 1.07)
-onAccent(function(a) UI.play.BackgroundColor3 = a UI.repeatDot.BackgroundColor3 = a end)
+bounce(UI.play, nil, 1.035, 30, 0.88)
+onAccent(function(a) UI.repeatDot.BackgroundColor3 = a end)
 
 -- 音量の段: スピーカー / バー / %
 UI.vol = new("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 176), Size = UDim2.new(1, -40, 0, 14), BackgroundTransparency = 1, Parent = Full })
@@ -640,6 +871,10 @@ local function setMini(on, instant)
     local s = on and MINI or FULL
     sizeW.t, sizeH.t = s.X, s.Y
     if instant then sizeW.x, sizeH.x = s.X, s.Y end
+    -- 角も一緒に丸くなって、カードがカプセルへ溶けるように
+    local r = on and RADIUS_MINI or RADIUS_FULL
+    glassRadius(CardGlass, r, instant and 0 or 0.5)
+    cardShadowRadius(r, instant and 0 or 0.5)
     FullPop:Set(not on)
     MiniPop:Set(on)
     saveSettings()
@@ -654,10 +889,12 @@ do
     -- LarpHUB などが島を「借りている」間は、そのボタンの代わりになるので、いちばん上へ上がる
     local TOP_ALONE, TOP_HOSTED = 58, 14
     local holder = new("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, TOP_ALONE), Size = UDim2.fromOffset(180, 38), BackgroundTransparency = 1, Parent = Gui })
-    local p = pop(holder, { from = 0.6, dy = -18, speed = 16, damp = 0.62 })
+    local p = pop(holder, { from = 0.88, dy = -8, speed = 26, damp = 0.88 })
     local pill = new("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0), Size = UDim2.fromScale(1, 1), BackgroundColor3 = rgb(4, 4, 6), BackgroundTransparency = 0.02, Parent = p.body })
     corner(pill, UDim.new(1, 0))
-    local pillStroke = stroke(pill, WHITE, 0.92)
+    -- 縁は上だけかすかに光る (黒いガラスの島)
+    local pillStroke = stroke(pill, WHITE, 0.7)
+    new("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(0.3, 0.95), Parent = pillStroke })
     local art = new("ImageLabel", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 6, 0.5, 0), Size = UDim2.fromOffset(26, 26), BackgroundColor3 = C.Raised, Image = "", ScaleType = Enum.ScaleType.Crop, Parent = pill })
     corner(art, UDim.new(1, 0))
     local label = text({ Position = UDim2.fromOffset(40, 0), Size = UDim2.new(0, 460, 1, 0), Text = "", FontFace = F.Bold, TextSize = 14, Parent = pill })
@@ -673,7 +910,7 @@ do
     for _, b in ipairs(bars) do b.BackgroundColor3 = WHITE b.BackgroundTransparency = 0.25 end
     -- 島を押した時 (借りている側の onClick を呼ぶ)
     local hit = new("TextButton", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 5, Parent = pill })
-    local w = spring(180, 15, 0.7)
+    local w = spring(180, 13, 0.88)
     local token = 0
     local showing = "" -- いま出しているもの: "flash" / "lyric" / "rest" / ""
     Island.persistent = nil -- Island の歌詞 (ずっと出しておく文字)
@@ -755,8 +992,8 @@ do
         local h = Island.host
         if h and type(h.onClick) == "function" then task.spawn(h.onClick) end
     end)
-    hit.MouseEnter:Connect(function() if Island.host then tween(pillStroke, { Transparency = 0.75 }, 0.2) end end)
-    hit.MouseLeave:Connect(function() tween(pillStroke, { Transparency = 0.92 }, 0.3) end)
+    hit.MouseEnter:Connect(function() if Island.host then tween(pillStroke, { Transparency = 0.35 }, 0.2) end end)
+    hit.MouseLeave:Connect(function() tween(pillStroke, { Transparency = 0.7 }, 0.3) end)
     onArt(function() if showing ~= "rest" then art.Image = Art.thumb end end)
     onStep(function()
         local need = math.max(label.TextBounds.X, sub.Text ~= "" and sub.TextBounds.X or 0)
@@ -794,11 +1031,11 @@ local function callSpotify(method, endpoint, query, body)
     local ok, res = pcall(httpRequest, opt)
     if not ok or not res then return nil end
     if res.StatusCode == 401 then
-        setStatus("トークンの期限切れ (⚙ から入れ直してください)", true)
+        setStatus(T.tokenExpired, true)
     elseif res.StatusCode == 403 and method ~= "GET" then
-        setStatus("この操作には Spotify Premium が必要です", true)
+        setStatus(T.premiumRequired, true)
     elseif res.StatusCode == 404 and endpoint:find("^/me/player") then
-        setStatus("再生中の端末が見つかりません (Spotify を開いてください)", true)
+        setStatus(T.noDevice, true)
     end
     return res
 end
@@ -863,7 +1100,31 @@ local function cleanArtist(artist)
     s = s:gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
     return s ~= "" and s or tostring(artist or "")
 end
-local function squash(s) return (tostring(s or ""):lower():gsub("[%s%p]", "")) end
+-- 名前を比べやすい形にする: 全角の英数字を半角に、小文字に、空白と記号を外す
+-- (「ＹＯＡＳＯＢＩ」と「YOASOBI」、「夜に駆ける」と「夜に駆ける 」などを同じに扱う)
+local JP_MARKS = { "・", "、", "。", "「", "」", "『", "』", "【", "】", "〜", "～", "♪", "☆", "★", "…", "’", "‘", "“", "”", "‐", "―" }
+local function squash(s)
+    s = tostring(s or "")
+    local ok, out = pcall(function()
+        local b = {}
+        for _, c in utf8.codes(s) do
+            if c >= 0xFF01 and c <= 0xFF5E then c = c - 0xFEE0 elseif c == 0x3000 then c = 32 end
+            b[#b + 1] = utf8.char(c)
+        end
+        return table.concat(b)
+    end)
+    if ok then s = out end
+    s = s:lower():gsub("[%s%p]", "")
+    for _, m in ipairs(JP_MARKS) do s = s:gsub(m, "") end
+    return s
+end
+-- 2 つの名前が同じものか: 2 = 同じ / 1 = 片方がもう片方を含む (短すぎる名前は数えない) / 0 = 違う
+local function nameMatch(a, b)
+    if a == "" or b == "" then return 0 end
+    if a == b then return 2 end
+    if #a >= 4 and #b >= 4 and (a:find(b, 1, true) or b:find(a, 1, true)) then return 1 end
+    return 0
+end
 
 local UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 local function getJson(url, headers)
@@ -874,16 +1135,48 @@ local function getJson(url, headers)
     return okj and data or nil
 end
 
--- 歌詞を探す。時間付きの歌詞は「曲の長さ」が合うものだけを使う
--- (同じ曲名でも、ライブ版・別バージョンの歌詞を拾うとタイミングが全部ずれるため)
+-- 住んでいる場所に応じた曲名・アーティスト名を Spotify に聞く
+local function nativeNames(id)
+    if token() == "" or id == "" then return nil end
+    local m = isJP and "market=JP" or ("market=" .. (userCountry or "US"))
+    local l = isJP and "ja" or "en"
+    local data = getJson("https://api.spotify.com/v1/tracks/" .. id .. "?" .. m,
+        { Authorization = "Bearer " .. token(), ["Accept-Language"] = l, Accept = "application/json" })
+    if type(data) ~= "table" then return nil end
+    local artists = {}
+    for _, a in ipairs(data.artists or {}) do table.insert(artists, a.name) end
+    return { title = data.name, artist = table.concat(artists, ", "), album = data.album and data.album.name }
+end
+
+-- NetEase の歌詞から、頭の「作词 : 〜」「作曲 : 〜」のようなクレジットの行を外す
+local function stripCredits(lines)
+    local out = {}
+    for _, l in ipairs(lines) do
+        local t = l.text
+        local low = t:lower()
+        local credit = (t:find("^[^%s]+%s*[:：]") or t:find("^[^%s]+%s+[:：]"))
+            and (t:find("作") or t:find("编") or t:find("編") or t:find("制作") or t:find("混音") or t:find("母带")
+                or low:find("lyric") or low:find("compos") or low:find("produc") or low:find("arrang") or low:find("mix"))
+        if not credit then table.insert(out, l) end
+    end
+    return out
+end
+
+-- 歌詞を探す
+--   ・Spotify の英語名と日本語名の両方で、LRCLIB と NetEase を探す
+--   ・候補は「曲名が合う」ことが必須。そのうえで「アーティストが合う」か「長さがほぼ同じ」こと
+--     (前は長さが近いだけで別の曲の歌詞を拾うことがあった。合う物が無ければ、間違った歌詞は出さない)
+--   ・時間付きの歌詞は、長さの違いが 3 秒以内の物だけ (ライブ版などの別バージョンを避ける)
+local NE_HEADERS = { ["User-Agent"] = UA, Referer = "https://music.163.com/", Accept = "application/json" }
 local function fetchLyrics(info, id)
     if LyricsCache[id] then return LyricsCache[id] end
-    local title, artist, album = info.title, info.artist, info.album
     local durS = info.durationMs / 1000
+    local enc = function(s) return HttpService:UrlEncode(s) end
 
-    -- 1. Spotify の歌詞 (Web プレイヤー用のトークンの時だけ取れる)
+    -- 1. Spotify の歌詞 (Web プレイヤー用のトークンの時だけ取れる。取れればいちばん正確)
     if token() ~= "" then
-        for _, market in ipairs({ "from_token", "JP" }) do
+        local markets = isJP and { "from_token", "JP" } or { "from_token", userCountry or "US", "US" }
+        for _, market in ipairs(markets) do
             local data = getJson("https://spclient.wg.spotify.com/color-lyrics/v2/track/" .. id .. "?format=json&market=" .. market,
                 { Authorization = "Bearer " .. token(), ["App-Platform"] = "WebPlayer", ["User-Agent"] = UA })
             if data and data.lyrics and type(data.lyrics.lines) == "table" and #data.lyrics.lines > 0 then
@@ -901,62 +1194,129 @@ local function fetchLyrics(info, id)
         end
     end
 
-    -- 2. LRCLIB。候補に点数を付けて、いちばん合うものを選ぶ
-    local ct, ca = cleanTitle(title), cleanArtist(artist)
-    local wantTitle, wantArtist = squash(ct), squash(ca)
+    -- 探す名前: Spotify の表示名 + 日本語名 (違う時だけ)。それぞれ整えた形と元の形
+    local titles, artists, queries = {}, {}, {}
+    local seenT, seenA, seenQ = {}, {}, {}
+    local function addName(list, seen, s)
+        local k = squash(s)
+        if k ~= "" and not seen[k] then seen[k] = true table.insert(list, k) end
+    end
+    local function addQuery(q)
+        q = tostring(q or ""):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+        if q ~= "" and not seenQ[q] then seenQ[q] = true table.insert(queries, q) end
+    end
+    local names = { { title = info.title, artist = info.artist, album = info.album } }
+    local native = nativeNames(id)
+    if native and native.title and (squash(native.title) ~= squash(info.title) or squash(native.artist) ~= squash(info.artist)) then
+        table.insert(names, 1, native) -- 日本語名を先に探す
+    end
+    for _, n in ipairs(names) do
+        local ct, ca = cleanTitle(n.title), cleanArtist(n.artist)
+        addName(titles, seenT, n.title)
+        addName(titles, seenT, ct)
+        for _, a in ipairs(tostring(n.artist or ""):split(",")) do addName(artists, seenA, a) end
+        addName(artists, seenA, ca)
+        addQuery(ct .. " " .. ca)
+    end
+    for _, n in ipairs(names) do addQuery(cleanTitle(n.title)) end
+
+    -- 候補を比べる
+    local function judge(trackName, artistName, durationS, isSynced)
+        local tn, an = squash(trackName), squash(artistName)
+        local tm, am = 0, 0
+        for _, w in ipairs(titles) do tm = math.max(tm, nameMatch(tn, w)) end
+        for _, w in ipairs(artists) do
+            if an ~= "" and an:find(w, 1, true) then am = 2 break end
+            am = math.max(am, nameMatch(an, w))
+        end
+        local dd = tonumber(durationS) and math.abs(tonumber(durationS) - durS) or 99
+        if tm == 0 then return nil end -- 曲名が違う物は使わない
+        if am == 0 and not (tm == 2 and dd <= 1.5) then return nil end -- アーティストも長さも合わない物は使わない
+        local synced = isSynced and dd <= 3
+        local score = (synced and 100 or 0) + tm * 25 + am * 25 + math.max(0, 30 - dd * 6)
+        return score, synced
+    end
     local best, bestScore = nil, -1
-    local seen = {}
-    local function consider(it)
-        if type(it) ~= "table" or (it.id and seen[it.id]) then return end
-        if it.id then seen[it.id] = true end
-        local synced = type(it.syncedLyrics) == "string" and it.syncedLyrics ~= ""
-        local plain = type(it.plainLyrics) == "string" and it.plainLyrics ~= ""
-        if not synced and not plain then return end
-        local dd = tonumber(it.duration) and math.abs(tonumber(it.duration) - durS) or 99
-        -- 長さが 3 秒より違う時間付きの歌詞は、別バージョンとみなして時間を使わない
-        if synced and dd > 3 then synced = false end
-        if not synced and not plain then return end
-        local score = 0
-        if synced then score = score + 100 end
-        score = score + math.max(0, 30 - dd * 6)
-        local a, n = squash(it.artistName), squash(it.trackName)
-        if wantArtist ~= "" and (a:find(wantArtist, 1, true) or wantArtist:find(a, 1, true)) and a ~= "" then score = score + 25 end
-        if n == wantTitle then score = score + 20 elseif wantTitle ~= "" and (n:find(wantTitle, 1, true) or wantTitle:find(n, 1, true)) then score = score + 8 end
-        if it.instrumental then score = score - 200 end
-        if score > bestScore then
+    local function offer(score, synced, getLines, source)
+        if score and score > bestScore then
             bestScore = score
-            best = { item = it, synced = synced }
+            best = { synced = synced, get = getLines, source = source }
         end
     end
-    local enc = function(s) return HttpService:UrlEncode(s) end
+    local function strong() return best and best.synced and bestScore >= 170 end
+
+    -- 2. LRCLIB
     local base = "https://lrclib.net/api/"
-    -- まずは Spotify の名前そのままで、長さ込みの完全一致を探す (いちばん正確)
-    consider(getJson(("%sget?track_name=%s&artist_name=%s&album_name=%s&duration=%d"):format(base, enc(title), enc(cleanArtist(artist)), enc(album or ""), math.floor(durS + 0.5))))
-    if not (best and best.synced and bestScore >= 150) then
-        consider(getJson(("%sget?track_name=%s&artist_name=%s&duration=%d"):format(base, enc(ct), enc(ca), math.floor(durS + 0.5))))
+    local seenL = {}
+    local function considerL(it)
+        if type(it) ~= "table" or (it.id and seenL[it.id]) then return end
+        if it.id then seenL[it.id] = true end
+        if it.instrumental then return end
+        local hasSynced = type(it.syncedLyrics) == "string" and it.syncedLyrics ~= ""
+        local hasPlain = type(it.plainLyrics) == "string" and it.plainLyrics ~= ""
+        if not hasSynced and not hasPlain then return end
+        local score, synced = judge(it.trackName, it.artistName, it.duration, hasSynced)
+        if not score then return end
+        if not synced and not hasPlain then return end
+        offer(score, synced, function()
+            if synced then return parseLrc(it.syncedLyrics) end
+            return parsePlain(it.plainLyrics)
+        end, "LRCLIB")
     end
-    if not (best and best.synced and bestScore >= 150) then
-        for _, url in ipairs({
-            ("%ssearch?track_name=%s&artist_name=%s"):format(base, enc(ct), enc(ca)),
-            ("%ssearch?q=%s"):format(base, enc(ct .. " " .. ca)),
-            ("%ssearch?track_name=%s"):format(base, enc(ct)),
-        }) do
-            local list = getJson(url)
-            if type(list) == "table" then
-                for _, it in ipairs(list) do consider(it) end
+    for _, n in ipairs(names) do
+        if strong() then break end
+        considerL(getJson(("%sget?track_name=%s&artist_name=%s&album_name=%s&duration=%d"):format(
+            base, enc(n.title or ""), enc(cleanArtist(n.artist)), enc(n.album or ""), math.floor(durS + 0.5))))
+        if not strong() then
+            considerL(getJson(("%sget?track_name=%s&artist_name=%s&duration=%d"):format(
+                base, enc(cleanTitle(n.title)), enc(cleanArtist(n.artist)), math.floor(durS + 0.5))))
+        end
+    end
+    for _, q in ipairs(queries) do
+        if strong() then break end
+        local list = getJson(base .. "search?q=" .. enc(q))
+        if type(list) == "table" then for _, it in ipairs(list) do considerL(it) end end
+    end
+
+    -- 3. NetEase Cloud Music (日本・韓国・中国の曲に強い)。LRCLIB で時間付きが見つからない時だけ
+    if not (best and best.synced) then
+        local cands, seenN = {}, {}
+        for _, q in ipairs(queries) do
+            local data = getJson("https://music.163.com/api/search/get/web?type=1&limit=15&offset=0&s=" .. enc(q), NE_HEADERS)
+            local songs = data and data.result and data.result.songs
+            if type(songs) == "table" then
+                for _, s in ipairs(songs) do
+                    if s.id and not seenN[s.id] then
+                        seenN[s.id] = true
+                        local an = {}
+                        for _, ar in ipairs(s.artists or {}) do table.insert(an, ar.name or "") end
+                        local score, synced = judge(s.name, table.concat(an, " "), tonumber(s.duration) and s.duration / 1000, true)
+                        if score and synced then table.insert(cands, { id = s.id, score = score }) end
+                    end
+                end
             end
-            if best and best.synced and bestScore >= 150 then break end
+            if #cands >= 3 then break end
+        end
+        table.sort(cands, function(a, b) return a.score > b.score end)
+        for i = 1, math.min(#cands, 3) do
+            local data = getJson("https://music.163.com/api/song/lyric?lv=1&kv=1&tv=-1&id=" .. cands[i].id, NE_HEADERS)
+            local lrc = data and data.lrc and data.lrc.lyric
+            if type(lrc) == "string" and lrc:find("%[%d+:%d+") then
+                local lines = stripCredits(parseLrc(lrc))
+                if #lines >= 4 then
+                    offer(cands[i].score, true, function() return lines end, "NetEase")
+                    break
+                end
+            end
         end
     end
 
     local r
-    if best and best.synced then
-        r = { lines = parseLrc(best.item.syncedLyrics), synced = true, source = "LRCLIB" }
-    elseif best then
-        r = { lines = parsePlain(best.item.plainLyrics), synced = false, source = "LRCLIB" }
-    else
-        r = { lines = {}, synced = false, source = "" }
+    if best then
+        local ok, lines = pcall(best.get)
+        if ok and type(lines) == "table" and #lines > 0 then r = { lines = lines, synced = best.synced, source = best.source } end
     end
+    r = r or { lines = {}, synced = false, source = "" }
     -- 見つからなかった時は覚えない (通信の失敗かもしれないので、次にこの曲になった時にまた探す)
     if #r.lines > 0 then LyricsCache[id] = r end
     return r
@@ -1355,8 +1715,8 @@ do
             b.MouseButton1Click:Connect(function() if State.Synced then seekTo(l.t - Settings.OffsetMs + 30) manualUntil = 0 end end)
             rows[i] = r
         end
-        empty.Text = #lines == 0 and (State.LyricsFor ~= "" and "この曲の歌詞は見つかりませんでした" or "歌詞を探しています…") or ""
-        src.Text = #lines > 0 and (State.Source .. (State.Synced and "" or " · 同期なし")) or ""
+        empty.Text = #lines == 0 and (State.LyricsFor ~= "" and T.noLyricsFound or T.searchingLyrics) or ""
+        src.Text = #lines > 0 and (State.Source .. (State.Synced and "" or (" · " .. T.unSynced))) or ""
         writing = true
         scroll.CanvasPosition = Vector2.zero
         writing = false
@@ -1410,8 +1770,8 @@ do
             if cur then cur.exit() end
             local str = (idx > 0 and lines[idx] and lines[idx].text) or (#lines > 0 and "♪") or ""
             if str == "♪" then str = "● ● ●" end -- 間奏は点が 1 つずつ塗られていく
-            if #lines > 0 and not State.Synced then str = "この曲の歌詞にはタイミングがありません" end
-            if #lines == 0 then str = State.LyricsFor ~= "" and "歌詞が見つかりませんでした" or "" end
+            if #lines > 0 and not State.Synced then str = T.noTiming end
+            if #lines == 0 then str = State.LyricsFor ~= "" and T.noLyricsFound or "" end
             cur = FX.flow(slot, str, {
                 size = math.floor(34 * sizeMul()), shadow = true, dim = 0.6,
                 wipe = Settings.Wipe and State.Synced,
@@ -1446,7 +1806,7 @@ end
 -- ---- 4. Immersive: 画面いっぱい ----
 do
     local holder = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 20, Parent = Gui })
-    local p = pop(holder, { from = 1.04, dy = 0, speed = 12, damp = 1 })
+    local p = pop(holder, { from = 1.02, dy = 0, speed = 24, damp = 0.92 })
     local bg = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = BLACK, BorderSizePixel = 0, Parent = p.body })
     -- 奥: 大きい絵 (640px) をずらして何枚も重ね、ぼかしたように見せる (画面いっぱいでも荒れない)
     local art = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1.3, 1.3), BackgroundTransparency = 1, Parent = bg })
@@ -1520,8 +1880,8 @@ do
             offset.x = 40
             offset.v = 0
             offset.t = 0
-            local cur = (lines[idx] and lines[idx].text) or (#lines > 0 and "♪") or (State.LyricsFor ~= "" and "歌詞が見つかりませんでした" or "")
-            if #lines > 0 and not State.Synced then cur = "この曲の歌詞にはタイミングがありません" end
+            local cur = (lines[idx] and lines[idx].text) or (#lines > 0 and "♪") or (State.LyricsFor ~= "" and T.noLyricsFound or "")
+            if #lines > 0 and not State.Synced then cur = T.noTiming end
             local isDots = cur == "♪"
             if not State.Synced then idx = -10 end -- 前後の行も出さない
             swap(prevL, (lines[idx - 1] and lines[idx - 1].text ~= "♪" and lines[idx - 1].text) or "", 0.75, -80, -104)
@@ -1584,9 +1944,97 @@ do
         Lyrics.Toggle(Settings.LyricsOn)
     end
     UI.openSettings = openSettings
+
+    -- Spotify 接続手順ガイドのパネル
+    local GuidePop
+    local guideHolder = new("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 0, -12), Size = UDim2.new(1, 0, 0, 360), BackgroundTransparency = 1, ZIndex = 8, Parent = Root })
+    GuidePop = pop(guideHolder, { from = 0.95, dy = 18 })
+    glass(GuidePop.body, 26)
+    local function openGuide(open)
+        GuidePop:Set(open)
+        if open and SetPop and SetPop.open then
+            openSettings(false)
+        end
+    end
+    UI.openGuide = openGuide
+
+    text({ Position = UDim2.fromOffset(18, 14), Size = UDim2.new(1, -60, 0, 20), Text = T.guideTitle, FontFace = F.Heavy, TextSize = 16, Parent = GuidePop.body })
+    local closeGuideBtn = iconButton(GuidePop.body, "down", 18, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 8) })
+    closeGuideBtn.MouseButton1Click:Connect(function()
+        openGuide(false)
+        openSettings(true)
+    end)
+
+    local gScroll = new("ScrollingFrame", {
+        Position = UDim2.fromOffset(0, 44), Size = UDim2.new(1, 0, 1, -48), BackgroundTransparency = 1, BorderSizePixel = 0,
+        ScrollBarThickness = 2, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ZIndex = 2, Parent = GuidePop.body,
+    })
+    new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 8), Parent = gScroll })
+    new("UIPadding", { PaddingLeft = UDim.new(0, 16), PaddingRight = UDim.new(0, 16), PaddingBottom = UDim.new(0, 16), Parent = gScroll })
+
+    local gOrder = 0
+    local function nextGOrder() gOrder += 1 return gOrder end
+    local function gCard(h)
+        local r = new("Frame", { Size = UDim2.new(1, 0, 0, h or 60), BackgroundColor3 = WHITE, BackgroundTransparency = 0.95, LayoutOrder = nextGOrder(), Parent = gScroll })
+        corner(r, 14)
+        new("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(0.55, 0.95), Parent = stroke(r, WHITE, 0.84) })
+        return r
+    end
+
+    text({ Size = UDim2.new(1, 0, 0, 28), Text = T.guideDesc, TextSize = 11, TextColor3 = C.Sub, TextWrapped = true, LayoutOrder = nextGOrder(), Parent = gScroll })
+
+    -- 推奨ジェネレーターサイトリンク
+    local linkCard = gCard(72)
+    text({ Position = UDim2.fromOffset(12, 6), Size = UDim2.new(1, -24, 0, 16), Text = T.generatorSiteLabel, FontFace = F.Bold, TextSize = 11, TextColor3 = C.Text, Parent = linkCard })
+    local copyLinkBtn = new("TextButton", { Position = UDim2.fromOffset(10, 28), Size = UDim2.new(1, -20, 0, 32), Text = T.copyLinkBtn, FontFace = F.Bold, TextSize = 12, TextColor3 = BLACK, AutoButtonColor = false, Parent = linkCard })
+    makeGlassButton(copyLinkBtn, true)
+    onAccent(function(a) copyLinkBtn.BackgroundColor3 = a end)
+    copyLinkBtn.MouseButton1Click:Connect(function()
+        local copy = setclipboard or toclipboard
+        if type(copy) == "function" then pcall(copy, SPOTIFY_GENERATOR_URL) end
+        copyLinkBtn.Text = "✔ " .. T.copiedLink
+        setStatus(T.copiedLink)
+        task.delay(2, function() copyLinkBtn.Text = T.copyLinkBtn end)
+    end)
+
+    -- Step 1 カード (アプリ作成 & Redirect URI)
+    local s1Card = gCard(118)
+    text({ Position = UDim2.fromOffset(12, 8), Size = UDim2.new(1, -24, 0, 18), Text = T.step1Title, FontFace = F.Bold, TextSize = 11, TextColor3 = C.Text, Parent = s1Card })
+    text({ Position = UDim2.fromOffset(12, 28), Size = UDim2.new(1, -24, 0, 52), Text = T.step1Desc, TextSize = 10, TextColor3 = C.Sub, TextWrapped = true, Parent = s1Card })
+    local copyUriBtn = new("TextButton", { Position = UDim2.fromOffset(10, 82), Size = UDim2.new(1, -20, 0, 26), Text = T.copyRedirectUriBtn, FontFace = F.Bold, TextSize = 11, TextColor3 = C.Text, AutoButtonColor = false, Parent = s1Card })
+    makeGlassButton(copyUriBtn, false)
+    copyUriBtn.MouseButton1Click:Connect(function()
+        local copy = setclipboard or toclipboard
+        if type(copy) == "function" then pcall(copy, SPOTIFY_REDIRECT_URI) end
+        copyUriBtn.Text = "✔ " .. T.copiedRedirect
+        setStatus(T.copiedRedirect)
+        task.delay(2, function() copyUriBtn.Text = T.copyRedirectUriBtn end)
+    end)
+
+    -- Step 2 カード
+    local s2Card = gCard(78)
+    text({ Position = UDim2.fromOffset(12, 8), Size = UDim2.new(1, -24, 0, 18), Text = T.step2Title, FontFace = F.Bold, TextSize = 11, TextColor3 = C.Text, Parent = s2Card })
+    text({ Position = UDim2.fromOffset(12, 28), Size = UDim2.new(1, -24, 0, 44), Text = T.step2Desc, TextSize = 10, TextColor3 = C.Sub, TextWrapped = true, Parent = s2Card })
+
+    -- Step 3 カード
+    local s3Card = gCard(78)
+    text({ Position = UDim2.fromOffset(12, 8), Size = UDim2.new(1, -24, 0, 18), Text = T.step3Title, FontFace = F.Bold, TextSize = 11, TextColor3 = C.Text, Parent = s3Card })
+    text({ Position = UDim2.fromOffset(12, 28), Size = UDim2.new(1, -24, 0, 44), Text = T.step3Desc, TextSize = 10, TextColor3 = C.Sub, TextWrapped = true, Parent = s3Card })
+
+    -- 注意カード
+    local noteCard = gCard(54)
+    text({ Position = UDim2.fromOffset(12, 6), Size = UDim2.new(1, -24, 0, 42), Text = T.notes, TextSize = 9, TextColor3 = C.Muted, TextWrapped = true, Parent = noteCard })
+
+    local closeCardBtn = new("TextButton", { Size = UDim2.new(1, 0, 0, 32), Text = T.closeBtn, FontFace = F.Bold, TextSize = 11, TextColor3 = C.Text, AutoButtonColor = false, LayoutOrder = nextGOrder(), Parent = gScroll })
+    makeGlassButton(closeCardBtn, false)
+    closeCardBtn.MouseButton1Click:Connect(function()
+        openGuide(false)
+        openSettings(true)
+    end)
+
     local holder = new("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 0, -12), Size = UDim2.new(1, 0, 0, H), BackgroundTransparency = 1, ZIndex = 5, Parent = Root })
     SetPop = pop(holder, { from = 0.95, dy = 18 })
-    glass(SetPop.body, 22)
+    glass(SetPop.body, 26)
     text({ Position = UDim2.fromOffset(18, 14), Size = UDim2.fromOffset(200, 20), Text = "Settings", FontFace = F.Heavy, TextSize = 17, Parent = SetPop.body })
     local closeBtn = iconButton(SetPop.body, "down", 18, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 8) })
     closeBtn.MouseButton1Click:Connect(function() openSettings(false) end)
@@ -1603,29 +2051,41 @@ do
         text({ Size = UDim2.new(1, 0, 0, 22), Text = string.upper(name), FontFace = F.Heavy, TextSize = 10, TextColor3 = C.Muted, TextYAlignment = Enum.TextYAlignment.Bottom, LayoutOrder = nextOrder(), Parent = list })
     end
     local function row(h)
+        -- 行もうすいガラスの板 (上の縁だけかすかに光る)
         local r = new("Frame", { Size = UDim2.new(1, 0, 0, h or 40), BackgroundColor3 = WHITE, BackgroundTransparency = 0.94, LayoutOrder = nextOrder(), Parent = list })
-        corner(r, 12)
+        corner(r, 14)
+        new("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(0.55, 0.95), Parent = stroke(r, WHITE, 0.82) })
         return r
     end
 
     -- 切り替えボタンの並び (選んだ所へ白い板が滑っていく)
     local function segmented(parent, options, get, set)
-        local bar = new("Frame", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -6, 0.5, 0), Size = UDim2.new(0, #options * 62, 0, 28), BackgroundColor3 = BLACK, BackgroundTransparency = 0.6, Parent = parent })
-        corner(bar, 9)
+        local ow = #options >= 5 and 54 or 62
+        local bar = new("Frame", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -6, 0.5, 0), Size = UDim2.new(0, #options * ow, 0, 28), BackgroundColor3 = BLACK, BackgroundTransparency = 0.6, Parent = parent })
+        corner(bar, UDim.new(1, 0))
+        local barStroke = stroke(bar, WHITE, 0.9, 1)
+        -- 選んだ所の板もガラスの玉 (縁の上が光る)
         local pill = new("Frame", { Size = UDim2.new(1 / #options, -4, 1, -4), Position = UDim2.fromOffset(2, 2), BackgroundColor3 = WHITE, BackgroundTransparency = 0.82, Parent = bar })
-        corner(pill, 7)
-        local px = spring(0, 22, 0.75)
+        corner(pill, UDim.new(1, 0))
+        new("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(0.2, 0.8), Parent = stroke(pill, WHITE, 0.55) })
+        local px = spring(0, 28, 0.88)
         local labels = {}
         for i, opt in ipairs(options) do
             local b = new("TextButton", { Position = UDim2.new((i - 1) / #options, 0, 0, 0), Size = UDim2.new(1 / #options, 0, 1, 0), BackgroundTransparency = 1, Text = opt[2] or opt[1], FontFace = F.Bold, TextSize = 11, TextColor3 = C.Sub, ZIndex = 2, Parent = bar })
             labels[i] = b
+            b.MouseEnter:Connect(function()
+                if get() ~= opt[1] then tween(b, { TextColor3 = C.Text }, 0.12) end
+            end)
+            b.MouseLeave:Connect(function()
+                if get() ~= opt[1] then tween(b, { TextColor3 = C.Sub }, 0.18) end
+            end)
             b.MouseButton1Click:Connect(function() set(opt[1]) end)
         end
         local function paint(instant)
             for i, opt in ipairs(options) do
                 local on = get() == opt[1]
                 if on then px.t = i - 1 if instant then px.x = i - 1 end end
-                tween(labels[i], { TextColor3 = on and C.Text or C.Sub }, 0.2)
+                tween(labels[i], { TextColor3 = on and C.Text or C.Sub }, 0.15)
             end
         end
         onStep(function() pill.Position = UDim2.new(px.x / #options, 2, 0, 2) end)
@@ -1636,17 +2096,21 @@ do
         text({ Position = UDim2.fromOffset(12, sub and 5 or 0), Size = UDim2.new(1, -24, 0, sub and 18 or 40), Text = t, FontFace = F.Bold, TextSize = 13, Parent = parent })
         if sub then text({ Position = UDim2.fromOffset(12, 21), Size = UDim2.new(0.55, 0, 0, 14), Text = sub, TextSize = 11, TextColor3 = C.Muted, Parent = parent }) end
     end
-    -- iOS のスイッチ
+    -- iOS のスイッチ (キレのあるスナップバネ)
     local function switch(parent, get, set)
         local b = new("TextButton", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(42, 24), BackgroundColor3 = C.Raised, Text = "", AutoButtonColor = false, Parent = parent })
         corner(b, UDim.new(1, 0))
+        local swStroke = stroke(b, WHITE, 0.88, 1)
         local knob = new("Frame", { AnchorPoint = Vector2.new(0, 0.5), Size = UDim2.fromOffset(20, 20), BackgroundColor3 = WHITE, Parent = b })
         corner(knob, UDim.new(1, 0))
-        local x = spring(get() and 1 or 0, 20, 0.62)
+        new("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(0.1, 0.8), Parent = stroke(knob, WHITE, 0.45) })
+        local x = spring(get() and 1 or 0, 28, 0.88)
         onStep(function()
             knob.Position = UDim2.new(0, 2 + 18 * x.x, 0.5, 0)
             b.BackgroundColor3 = C.Raised:Lerp(accent(), clamp01(x.x))
         end)
+        b.MouseEnter:Connect(function() tween(swStroke, { Transparency = 0.65 }, 0.15) end)
+        b.MouseLeave:Connect(function() tween(swStroke, { Transparency = 0.88 }, 0.2) end)
         b.MouseButton1Click:Connect(function()
             set(not get())
             x.t = get() and 1 or 0
@@ -1655,29 +2119,43 @@ do
 
     -- Spotify
     section("Spotify")
-    local tr = row(84)
+    local tr = row(118)
     local box = new("TextBox", {
-        Position = UDim2.fromOffset(10, 10), Size = UDim2.new(1, -20, 0, 30), BackgroundColor3 = BLACK, BackgroundTransparency = 0.55,
-        Text = "", PlaceholderText = token() ~= "" and "トークン保存済み (入れ直す時はここに貼る)" or "OAuth トークンを貼る", PlaceholderColor3 = C.Muted,
+        Position = UDim2.fromOffset(10, 10), Size = UDim2.new(1, -20, 0, 32), BackgroundColor3 = BLACK, BackgroundTransparency = 0.65,
+        Text = "", PlaceholderText = token() ~= "" and T.tokenPlaceholderSaved or T.tokenPlaceholderEmpty, PlaceholderColor3 = C.Muted,
         ClearTextOnFocus = false, FontFace = F.Medium, TextSize = 12, TextColor3 = C.Text, TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd, Parent = tr,
     })
-    corner(box, 9)
-    new("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10), Parent = box })
-    local connect = new("TextButton", { Position = UDim2.fromOffset(10, 48), Size = UDim2.fromOffset(84, 26), Text = "接続", FontFace = F.Bold, TextSize = 12, TextColor3 = BLACK, AutoButtonColor = false, Parent = tr })
-    corner(connect, UDim.new(1, 0))
-    bounce(connect)
+    corner(box, 10)
+    local boxStroke = stroke(box, WHITE, 0.86, 1)
+    box.Focused:Connect(function()
+        tween(boxStroke, { Color = accent(), Transparency = 0.35 }, 0.15)
+    end)
+    box.FocusLost:Connect(function()
+        tween(boxStroke, { Color = WHITE, Transparency = 0.86 }, 0.2)
+    end)
+    new("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), Parent = box })
+
+    local connect = new("TextButton", { Position = UDim2.fromOffset(10, 50), Size = UDim2.fromOffset(82, 28), Text = T.connectBtn, FontFace = F.Bold, TextSize = 12, TextColor3 = BLACK, AutoButtonColor = false, Parent = tr })
+    makeGlassButton(connect, true)
     onAccent(function(a) connect.BackgroundColor3 = a end)
-    local note = text({ Position = UDim2.fromOffset(104, 48), Size = UDim2.new(1, -114, 0, 26), Text = "保存すると次からは自動で接続", TextSize = 11, TextColor3 = C.Muted, Parent = tr })
+
+    local guideBtn = new("TextButton", { Position = UDim2.fromOffset(98, 50), Size = UDim2.fromOffset(isJP and 96 or 112, 28), Text = T.guideBtn, FontFace = F.Bold, TextSize = 11, TextColor3 = C.Text, AutoButtonColor = false, Parent = tr })
+    makeGlassButton(guideBtn, false)
+    guideBtn.MouseButton1Click:Connect(function()
+        openGuide(true)
+    end)
+
+    local note = text({ Position = UDim2.fromOffset(10, 84), Size = UDim2.new(1, -20, 0, 26), Text = T.autoConnectNote, TextSize = 11, TextColor3 = C.Muted, Parent = tr })
     connect.MouseButton1Click:Connect(function()
         local t = box.Text:gsub("^%s+", ""):gsub("%s+$", ""):gsub("^Bearer%s+", "")
-        if t == "" then note.Text = "トークンを貼ってください" return end
+        if t == "" then note.Text = T.pleasePasteToken return end
         Settings.Token = t
         box.Text = ""
-        box.PlaceholderText = "トークン保存済み (入れ直す時はここに貼る)"
-        note.Text = "接続しました"
+        box.PlaceholderText = T.tokenPlaceholderSaved
+        note.Text = T.connected
         saveSettings()
-        setStatus("接続しました")
+        setStatus(T.connected)
     end)
 
     -- 見た目
@@ -1697,7 +2175,7 @@ do
         local b = new("TextButton", { Size = UDim2.fromOffset(22, 22), BackgroundColor3 = ac[2], Text = "", AutoButtonColor = false, LayoutOrder = i, Parent = sw })
         corner(b, UDim.new(1, 0))
         rings[i] = stroke(b, WHITE, Settings.Accent == ac[1] and 0 or 1, 2)
-        bounce(b, nil, 1.15)
+        bounce(b, nil, 1.08, 32, 0.86)
         b.MouseButton1Click:Connect(function()
             Settings.Accent = ac[1]
             for j, r in ipairs(rings) do tween(r, { Transparency = j == i and 0 or 1 }, 0.2) end
@@ -1711,12 +2189,9 @@ do
     local paintScale
     paintScale = segmented(s, { { 1, "S" }, { 2, "M" }, { 3, "L" } }, function() return Settings.Scale end, function(v)
         Settings.Scale = v
-        tween(RootScale, { Scale = SCALES[v] }, 0.5, Enum.EasingStyle.Back)
+        tween(RootScale, { Scale = SCALES[v] }, 0.28, Enum.EasingStyle.Quint)
         paintScale() saveSettings()
     end)
-    local am = row(44)
-    label(am, "Moving background", "アートの背景がゆっくり漂う")
-    switch(am, function() return Settings.Ambient end, function(v) Settings.Ambient = v saveSettings() end)
 
     -- 歌詞
     section("Lyrics")
@@ -1735,14 +2210,15 @@ do
     end)
     -- 時間のずれ: - / 値 / +
     local off = row(44)
-    label(off, "Timing", "歌詞が遅れる時は + にする")
+    label(off, "Timing", T.timingSub)
     local val = text({ AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -46, 0.5, 0), Size = UDim2.fromOffset(64, 20), Text = "", FontFace = F.Bold, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Center, Parent = off })
     local function paintOff() val.Text = string.format("%+.1fs", Settings.OffsetMs / 1000) end
     paintOff()
     for _, d in ipairs({ { "-", -100, -112 }, { "+", 100, -10 } }) do
-        local b = new("TextButton", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, d[3], 0.5, 0), Size = UDim2.fromOffset(30, 26), BackgroundColor3 = BLACK, BackgroundTransparency = 0.6, Text = d[1], FontFace = F.Bold, TextSize = 15, TextColor3 = C.Text, AutoButtonColor = false, Parent = off })
+        local b = new("TextButton", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, d[3], 0.5, 0), Size = UDim2.fromOffset(30, 26), BackgroundColor3 = WHITE, BackgroundTransparency = 0.92, Text = d[1], FontFace = F.Bold, TextSize = 15, TextColor3 = C.Text, AutoButtonColor = false, Parent = off })
         corner(b, 8)
-        bounce(b)
+        stroke(b, WHITE, 0.82, 1)
+        bounce(b, nil, 1.04, 30, 0.88)
         b.MouseButton1Click:Connect(function()
             Settings.OffsetMs = math.clamp(Settings.OffsetMs + d[2], -5000, 5000)
             paintOff() saveSettings()
@@ -1750,15 +2226,15 @@ do
         end)
     end
     local tt = row(44)
-    label(tt, "Track banner", "曲が変わったら上に小さく出す")
+    label(tt, "Track banner", T.trackBannerSub)
     switch(tt, function() return Settings.TrackToast end, function(v) Settings.TrackToast = v saveSettings() end)
 
     -- 歌詞の効果
     section("Visuals")
     for _, v in ipairs({
-        { "Wipe", "Color fill", "歌っている所まで左から塗られる" },
-        { "Particles", "Particles", "光の粒がゆっくり浮かぶ" },
-        { "Visualizer", "Visualizer", "再生中に下で揺れるバー (飾り)" },
+        { "Wipe", "Color fill", T.wipeSub },
+        { "Particles", "Particles", T.particlesSub },
+        { "Visualizer", "Visualizer", T.visualizerSub },
     }) do
         local r = row(44)
         label(r, v[2], v[3])
@@ -1964,9 +2440,9 @@ UI.likeBtn.MouseButton1Click:Connect(function()
         if not okRes(res) then
             State.Liked = not liked
             paintModes()
-            setStatus("いいねできませんでした (トークンに user-library 権限が必要)", true)
+            setStatus(T.likeFailed, true)
         else
-            setStatus(liked and "ライブラリに追加しました" or "ライブラリから外しました")
+            setStatus(liked and T.likeAdded or T.likeRemoved)
         end
     end)
 end)
@@ -2077,9 +2553,18 @@ local function onTrackChanged(item)
     Lyrics.Refresh()
     local id, title, artist = State.TrackId, State.Title, State.Artist
     -- 曲名がふわっと入れ替わる
-    for _, l in ipairs({ UI.title, UI.artist, UI.mTitle, UI.mArtist }) do
+    -- (曲名は流す時に位置を動かすので、薄さだけ。アーティストは少し下から浮かぶ)
+    for i, l in ipairs({ UI.title, UI.artist, UI.mTitle, UI.mArtist }) do
         l.TextTransparency = 1
-        tween(l, { TextTransparency = 0 }, 0.5)
+        if l ~= UI.title then
+            -- 元の位置は最初に 1 回だけ覚える (続けて曲が変わっても、ずれていかない)
+            UI.basePos = UI.basePos or {}
+            UI.basePos[l] = UI.basePos[l] or l.Position
+            local base = UI.basePos[l]
+            l.Position = base + UDim2.fromOffset(0, 5)
+            tween(l, { Position = base }, 0.6, Enum.EasingStyle.Quint)
+        end
+        task.delay((i % 2 == 0) and 0.06 or 0, function() tween(l, { TextTransparency = 0 }, 0.6, Enum.EasingStyle.Quint) end)
     end
     loadArt(item.album and item.album.images, id)
     if Settings.TrackToast and not (Settings.LyricsOn and Settings.Lyrics == "Island") then
@@ -2157,7 +2642,7 @@ syncNow = function()
                 end
             elseif res and res.StatusCode == 204 then
                 setPlaying(false)
-                UI.title.Text, UI.artist.Text = "Rofy", "Spotify で曲を再生してください"
+                UI.title.Text, UI.artist.Text = T.titleDefault, T.artistNoPlay
             end
         end)
         if not okAll then warn("[Rofy] sync: " .. tostring(errAll)) end
@@ -2168,8 +2653,8 @@ end
 
 task.spawn(function()
     if token() == "" then
-        setStatus("⚙ から Spotify のトークンを入れてください")
-        UI.title.Text, UI.artist.Text = "Rofy", "Spotify につないでください"
+        setStatus(T.promptToken)
+        UI.title.Text, UI.artist.Text = T.titleDefault, T.artistNeedConnect
     end
     while Gui.Parent do
         syncNow()
@@ -2291,4 +2776,4 @@ paintModes()
 setMini(Settings.Mini, true)
 setShown(true)
 UI.setVolumeLocal(State.Volume)
-print("[Rofy v7] loaded  —  Right Shift で表示 / 非表示")
+print(T.loadedMsg)
