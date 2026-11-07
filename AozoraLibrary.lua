@@ -1055,292 +1055,266 @@ function Window:_startLoop()
     end)
 end
 
--- ---- 読み込み: 画面の上にカプセルのタブが降りてきて、終わるとそのままウィンドウへ形を変えて開く ----
---   [ (ロゴ)  名前 · 今の段階        ● ━ ●   (discord) | 64% ]
---   ・丸い点が上から少し弾んで降り、横に伸びてタブになる。下にやわらかい影
---   ・ロゴの後ろで光がゆっくり息をする。名前の上を光が流れる
---   ・段階の文字は下から浮かんで入れ替わり、幅もなめらかに伸び縮みする。右の点は今の段階だけ横に伸びる
---   ・下の縁の細いバーと % は毎フレーム進む。終わるとバーが緑に光り、ロゴがチェックに変わってからウィンドウへ広がる
+-- ---- 読み込み: Dynamic Island ----
+--   画面の上の真ん中に黒い小さな島が出て、ライブアクティビティのように広がる。
+--   終わるとそのまま下へ伸びてウィンドウになる
+--
+--   ┌──────────────────────────────────────────────┐
+--   │ (ロゴ)  名前                    ▂▅▃▆   (d)  64% │
+--   │         今の段階                               │
+--   │   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━   │
+--   └──────────────────────────────────────────────┘
+--
+--   ・幅は文字を実際の字体で測って、島と文字の枠を同じ時間で一緒に伸び縮みさせる (途中で測らない)
+--   ・中身は CanvasGroup を使わずにフェードする (CanvasGroup だと文字がにじむ)
 function Window:_loading(l, o)
-    local H = 46
-    local TOP = 18
     local TS = game:GetService("TextService")
+    local TOP = 10                 -- 画面の上からの位置
+    local CW, CH = 120, 34         -- 小さい島
+    local H = 56                   -- 広がった島の高さ
+    local PAD, LOGO = 12, 32
+    local TX = PAD + LOGO + 10     -- 文字の左
+    local ISLAND = Color3.new(0, 0, 0)
     local alive = true
 
-    -- 影 (タブの外に置く。タブの中だと CanvasGroup で切り取られる)
-    local shadowHolder = new("Frame", {
-        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, -H), Size = UDim2.fromOffset(H, H),
-        BackgroundTransparency = 1, ZIndex = 199, Parent = self.Gui,
-    })
-    local shadows = {}
-    for i, sz in ipairs({ 8, 18, 32 }) do
-        local f = new("Frame", {
-            AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 5 + i * 2), Size = UDim2.new(1, sz, 1, sz),
-            BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 199, Parent = shadowHolder,
-        })
-        corner(f, UDim.new(1, 0))
-        shadows[i] = { f = f, base = ({ 0.82, 0.9, 0.95 })[i] }
-    end
-    local function shadowAlpha(a, t)
-        for _, s in ipairs(shadows) do tween(s.f, { BackgroundTransparency = 1 - (1 - s.base) * a }, t or 0.4) end
+    -- 文字の幅を実際の字体で測る (失敗した時は近い字体で)
+    local function measure(text, size, font)
+        local ok, v = pcall(function()
+            local p = Instance.new("GetTextBoundsParams")
+            p.Text, p.Size, p.Font, p.Width = text, size, font, 2000
+            return TS:GetTextBoundsAsync(p)
+        end)
+        if ok and typeof(v) == "Vector2" then return math.ceil(v.X) end
+        return TS:GetTextSize(text, size, Enum.Font.GothamMedium, Vector2.new(2000, 100)).X
     end
 
+    -- 島 (上を基準に置く。広がる時は下へ伸びる)
     local pill = new("Frame", {
-        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, -H), Size = UDim2.fromOffset(H, H),
-        BackgroundColor3 = Theme.Background, BackgroundTransparency = 1, ZIndex = 200, Parent = self.Gui,
+        AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, TOP), Size = UDim2.fromOffset(CW * 0.7, CH * 0.7),
+        BackgroundColor3 = ISLAND, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 200, Parent = self.Gui,
     })
-    local pc = corner(pill, UDim.new(0, H / 2))
+    local pc = corner(pill, UDim.new(0, CH / 2))
+    -- 縁はほとんど見えない細い線 (明るいゲーム画面の上でも形が分かる程度)
     local ps = stroke(pill, Color3.new(1, 1, 1), 1)
-    -- 縁は上だけかすかに光る
-    new("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(0.2, 0.85), Parent = ps })
-    -- 上のつや
-    local sheen = new("Frame", {
-        Size = UDim2.new(1, 0, 0.5, 0), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 1,
-        BorderSizePixel = 0, ZIndex = 200, Parent = pill,
-    })
-    corner(sheen, UDim.new(0, H / 2))
-    new("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(0.94, 1), Parent = sheen })
-    -- タブと影はいつも同じ場所・大きさ
-    local follow = RunService.RenderStepped:Connect(function()
-        shadowHolder.Position = pill.Position
-        shadowHolder.Size = pill.Size
-    end)
+    new("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(0.5, 0.95), Parent = ps })
 
-    -- 中身はまとめてフェードさせる (角からはみ出さないよう、中も丸める)
-    local inner = new("CanvasGroup", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, GroupTransparency = 1, ZIndex = 201, Parent = pill })
-    corner(inner, UDim.new(0, H / 2))
+    -- 中身 (CanvasGroup ではない普通の枠。フェードは fadeTree で中の部品の透明度を動かす)
+    local inner = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 201, Parent = pill })
 
-    -- 左: ロゴ (後ろで光が息をする) / 名前 / 点 / 今の段階
-    local row = new("Frame", {
-        AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 9, 0.5, 0), Size = UDim2.fromOffset(0, H),
-        AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1, ZIndex = 202, Parent = inner,
+    -- 左: ロゴ (丸。終わるとチェックに変わる)
+    local logoBox = new("Frame", {
+        AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, PAD, 0.5, -3), Size = UDim2.fromOffset(LOGO, LOGO),
+        BackgroundColor3 = Color3.fromRGB(28, 28, 30), BorderSizePixel = 0, ZIndex = 202, Parent = inner,
     })
-    new("UIListLayout", {
-        FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center,
-        Padding = UDim.new(0, 9), SortOrder = Enum.SortOrder.LayoutOrder, Parent = row,
-    })
-    local logoBox = new("Frame", { Size = UDim2.fromOffset(28, 28), BackgroundTransparency = 1, LayoutOrder = 1, ZIndex = 202, Parent = row })
-    local glow = new("Frame", {
-        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(28, 28),
-        BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.85, BorderSizePixel = 0, ZIndex = 202, Parent = logoBox,
-    })
-    corner(glow, UDim.new(1, 0))
+    corner(logoBox, UDim.new(1, 0))
     local logo
-    local logoHolder = image(logoBox, Lib.LogoId, UDim2.fromOffset(24, 24), UDim2.fromOffset(2, 2), function(h)
-        logo = sakuraLogo(h, 22, Theme.Accent)
+    local logoHolder = image(logoBox, Lib.LogoId, UDim2.fromOffset(LOGO - 6, LOGO - 6), UDim2.fromOffset(3, 3), function(h)
+        logo = sakuraLogo(h, LOGO - 8, Theme.Accent)
         logo.Position = UDim2.fromOffset(1, 1)
         return logo
     end)
     logoHolder.ZIndex = 203
     local logoScale = new("UIScale", { Parent = logoHolder })
-    -- 終わった時に出すチェック
-    local check = icon(logoBox, "check", 15, Theme.AccentDark, {
+    local done = new("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = Theme.Success, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 204, Parent = logoBox,
+    })
+    corner(done, UDim.new(1, 0))
+    local doneScale = new("UIScale", { Scale = 0.5, Parent = done })
+    local check = icon(done, "check", 16, Color3.new(1, 1, 1), {
         AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = 205,
     })
     iconTween(check, nil, 1, 0)
-    local checkScale = new("UIScale", { Scale = 0.4, Parent = check })
 
-    local name = label({
-        Size = UDim2.fromOffset(0, H), AutomaticSize = Enum.AutomaticSize.X, Text = l.Title or o.Name or "Aozora",
-        FontFace = Fonts.Bold, TextSize = 14, TextTruncate = Enum.TextTruncate.None, LayoutOrder = 2, ZIndex = 202, Parent = row,
+    -- 真ん中: 名前 (太字) と 今の段階 (小さく灰色)。段階は入れ替わる時に上下に動くので切り抜く
+    local titleText = l.Title or o.Name or "Aozora"
+    local title = label({
+        Position = UDim2.fromOffset(TX, 9), Size = UDim2.fromOffset(60, 18), Text = titleText,
+        FontFace = Fonts.Bold, TextSize = 14, TextColor3 = Color3.new(1, 1, 1), ZIndex = 202, Parent = inner,
     })
-    -- 名前の上を光が流れる
-    local nameShine = new("UIGradient", {
-        Color = ColorSequence.new({
-            ColorSequenceKeypoint.new(0, Theme.Text), ColorSequenceKeypoint.new(0.42, Theme.Text),
-            ColorSequenceKeypoint.new(0.5, Theme.AccentSoft), ColorSequenceKeypoint.new(0.58, Theme.Text),
-            ColorSequenceKeypoint.new(1, Theme.Text),
-        }),
-        Offset = Vector2.new(-1, 0), Parent = name,
-    })
-    local dot = new("Frame", { Size = UDim2.fromOffset(3, 3), BackgroundColor3 = Theme.Muted, BorderSizePixel = 0, LayoutOrder = 3, ZIndex = 202, Parent = row })
-    corner(dot, UDim.new(1, 0))
-    -- 段階の文字: 入れ替わる時に上下に動くので、切り抜きの枠に入れる
     local statusClip = new("Frame", {
-        Size = UDim2.fromOffset(20, H), BackgroundTransparency = 1, ClipsDescendants = true, LayoutOrder = 4, ZIndex = 202, Parent = row,
+        Position = UDim2.fromOffset(TX, 27), Size = UDim2.fromOffset(60, 16), BackgroundTransparency = 1,
+        ClipsDescendants = true, ZIndex = 202, Parent = inner,
     })
     local status = label({
-        Size = UDim2.fromScale(1, 1), Text = "", FontFace = Fonts.Regular, TextSize = 13, TextColor3 = Theme.Muted,
-        TextTruncate = Enum.TextTruncate.None, ZIndex = 202, Parent = statusClip,
+        Size = UDim2.fromScale(1, 1), Text = "", FontFace = Fonts.Regular, TextSize = 12,
+        TextColor3 = Color3.fromRGB(152, 152, 158), ZIndex = 202, Parent = statusClip,
     })
 
-    -- 右: 段階の点 / (Discord) | 何 %
+    -- 右: 揺れる波 / (Discord) / 何 %
     local right = new("Frame", {
-        AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -15, 0.5, 0), Size = UDim2.fromOffset(0, H),
+        AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -14, 0.5, -3), Size = UDim2.fromOffset(0, 24),
         AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1, ZIndex = 202, Parent = inner,
     })
     new("UIListLayout", {
         FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center,
         HorizontalAlignment = Enum.HorizontalAlignment.Right, Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder, Parent = right,
     })
-    local duration = l.Duration or 1.4
-    local steps = l.Steps or { l.Text or o.Subtitle or "preparing", "loading visuals", "almost there" }
-    local dotsRow = new("Frame", { Size = UDim2.fromOffset(0, 6), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1, LayoutOrder = 1, ZIndex = 202, Parent = right })
-    new("UIListLayout", {
-        FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center,
-        Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder, Parent = dotsRow,
-    })
-    local stepDots = {}
-    for i = 1, #steps do
-        local d = new("Frame", {
-            Size = UDim2.fromOffset(5, 5), BackgroundColor3 = Theme.Muted, BackgroundTransparency = 0.5,
-            BorderSizePixel = 0, LayoutOrder = i, ZIndex = 202, Parent = dotsRow,
+    local wave = new("Frame", { Size = UDim2.fromOffset(19, 16), BackgroundTransparency = 1, LayoutOrder = 1, ZIndex = 202, Parent = right })
+    local bars = {}
+    for i = 1, 4 do
+        local b = new("Frame", {
+            AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, (i - 1) * 5, 0.5, 0), Size = UDim2.new(0, 3, 0.3, 0),
+            BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, ZIndex = 202, Parent = wave,
         })
-        corner(d, UDim.new(1, 0))
-        stepDots[i] = d
+        corner(b, UDim.new(1, 0))
+        bars[i] = b
     end
-    local function paintDots(cur)
-        for i, d in ipairs(stepDots) do
-            local on = i == cur
-            tween(d, {
-                Size = UDim2.fromOffset(on and 14 or 5, 5),
-                BackgroundColor3 = (i <= cur) and Theme.Accent or Theme.Muted,
-                BackgroundTransparency = on and 0 or ((i < cur) and 0.35 or 0.5),
-            }, 0.45, Enum.EasingStyle.Quint)
-        end
-    end
+    local rightW = 19
     local invite = type(o.Discord) == "table" and o.Discord.Enabled ~= false and o.Discord.Invite
     if invite and hasIcon("discord") then
         local b = new("TextButton", {
-            Size = UDim2.fromOffset(26, 26), BackgroundColor3 = Theme.Surface2, BackgroundTransparency = 1, Text = "",
+            Size = UDim2.fromOffset(24, 24), BackgroundColor3 = Color3.fromRGB(44, 44, 46), BackgroundTransparency = 1, Text = "",
             AutoButtonColor = false, LayoutOrder = 2, ZIndex = 203, Parent = right,
         })
         corner(b, UDim.new(1, 0))
-        local ic = icon(b, "discord", 15, Theme.Muted, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = 204 })
+        local ic = icon(b, "discord", 14, Color3.fromRGB(152, 152, 158), { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = 204 })
         local bs = new("UIScale", { Parent = b })
-        b.MouseEnter:Connect(function() tween(b, { BackgroundTransparency = 0 }, 0.2) iconTween(ic, BRAND_COLOR.discord or Theme.Text, nil, 0.2) end)
-        b.MouseLeave:Connect(function() tween(b, { BackgroundTransparency = 1 }, 0.3) tween(bs, { Scale = 1 }, 0.3) iconTween(ic, Theme.Muted, nil, 0.3) end)
+        b.MouseEnter:Connect(function() tween(b, { BackgroundTransparency = 0 }, 0.2) iconTween(ic, BRAND_COLOR.discord or Color3.new(1, 1, 1), nil, 0.2) end)
+        b.MouseLeave:Connect(function() tween(b, { BackgroundTransparency = 1 }, 0.3) tween(bs, { Scale = 1 }, 0.3) iconTween(ic, Color3.fromRGB(152, 152, 158), nil, 0.3) end)
         b.MouseButton1Down:Connect(function() tween(bs, { Scale = 0.88 }, 0.1) end)
         b.MouseButton1Up:Connect(function() tween(bs, { Scale = 1 }, 0.4, Enum.EasingStyle.Back) end)
         b.MouseButton1Click:Connect(function() Lib:JoinDiscord(invite) end)
+        rightW = rightW + 10 + 24
     end
-    new("Frame", { Size = UDim2.fromOffset(1, 16), BackgroundColor3 = Theme.Stroke, BorderSizePixel = 0, LayoutOrder = 3, ZIndex = 202, Parent = right })
     local pct = label({
-        Size = UDim2.fromOffset(36, H), Text = "0%", FontFace = Fonts.Medium, TextSize = 12, TextColor3 = Theme.Muted,
-        TextXAlignment = Enum.TextXAlignment.Right, LayoutOrder = 4, ZIndex = 202, Parent = right,
+        Size = UDim2.fromOffset(36, 24), Text = "0%", FontFace = Fonts.Bold, TextSize = 13, TextColor3 = Color3.new(1, 1, 1),
+        TextXAlignment = Enum.TextXAlignment.Right, LayoutOrder = 3, ZIndex = 202, Parent = right,
     })
+    rightW = rightW + 10 + 36
 
-    -- 下の縁の細い進みのバー (光が流れる)
+    -- 下: 細い進みのバー (光が流れる)
     local track = new("Frame", {
-        AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -5), Size = UDim2.new(1, -44, 0, 2),
-        BackgroundColor3 = Theme.Surface3, BackgroundTransparency = 0.35, BorderSizePixel = 0, ZIndex = 202, Parent = inner,
+        AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -8), Size = UDim2.new(1, -PAD * 2 - 8, 0, 3),
+        BackgroundColor3 = Color3.fromRGB(44, 44, 46), BorderSizePixel = 0, ZIndex = 202, Parent = inner,
     })
     corner(track, UDim.new(1, 0))
     local fill = new("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, ZIndex = 203, Parent = track })
     corner(fill, UDim.new(1, 0))
     local barShine = new("UIGradient", {
         Color = ColorSequence.new({
-            ColorSequenceKeypoint.new(0, Color3.new(1, 1, 1)), ColorSequenceKeypoint.new(0.45, Color3.new(1, 1, 1)),
-            ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255):Lerp(Theme.AccentSoft, 0.5)),
-            ColorSequenceKeypoint.new(0.55, Color3.new(1, 1, 1)), ColorSequenceKeypoint.new(1, Color3.new(1, 1, 1)),
+            ColorSequenceKeypoint.new(0, Color3.new(1, 1, 1)), ColorSequenceKeypoint.new(0.42, Color3.new(1, 1, 1)),
+            ColorSequenceKeypoint.new(0.5, Color3.new(1, 1, 1):Lerp(Theme.AccentSoft, 0.6)),
+            ColorSequenceKeypoint.new(0.58, Color3.new(1, 1, 1)), ColorSequenceKeypoint.new(1, Color3.new(1, 1, 1)),
         }),
         Parent = fill,
     })
 
-    -- 幅: 中身の幅 + 余白へ、なめらかに合わせる
-    -- (タブは Gui の直下なので UI の大きさの UIScale は掛かっていない。AbsoluteSize がそのまま幅)
+    -- 幅: 名前と段階の長い方 + 左右の部品。島と文字の枠を同じ時間で一緒に動かす
+    local titleW = measure(titleText, 14, Fonts.Bold)
+    local statusW = 0
+    local function islandWidth() return math.clamp(TX + math.max(titleW, statusW) + 18 + rightW + 14, 240, 560) end
+    local function layoutText(t)
+        local tw = islandWidth() - TX - 18 - rightW - 14
+        local goal = { title = UDim2.fromOffset(tw, 18), status = UDim2.fromOffset(tw, 16) }
+        if t and t > 0 then
+            tween(title, { Size = goal.title }, t, Enum.EasingStyle.Quint)
+            tween(statusClip, { Size = goal.status }, t, Enum.EasingStyle.Quint)
+        else
+            title.Size, statusClip.Size = goal.title, goal.status
+        end
+    end
+    layoutText(0)
+
     local expanded = false
-    local function targetWidth()
-        return math.clamp(math.floor(row.AbsoluteSize.X + right.AbsoluteSize.X + 9 + 15 + 28), 220, 560)
-    end
-    local function fitWidth(t)
-        if not alive or not expanded then return end
-        tween(pill, { Size = UDim2.fromOffset(targetWidth(), H) }, t or 0.5, Enum.EasingStyle.Quint)
-    end
     -- 段階の文字を入れ替える: 前の文字は上へ抜け、新しい文字は下から浮かぶ
     local function setStatus(text)
-        local tb = TS:GetTextSize(text, 13, Enum.Font.Gotham, Vector2.new(1000, H))
-        tween(statusClip, { Size = UDim2.fromOffset(math.max(tb.X + 12, 20), H) }, 0.45, Enum.EasingStyle.Quint)
+        statusW = measure(text, 12, Fonts.Regular)
         local old = status
-        tween(old, { Position = UDim2.fromOffset(0, -12), TextTransparency = 1 }, 0.22, Enum.EasingStyle.Quint)
+        tween(old, { Position = UDim2.fromOffset(0, -10), TextTransparency = 1 }, 0.22, Enum.EasingStyle.Quint)
         task.delay(0.22, function() old:Destroy() end)
         status = label({
-            Position = UDim2.fromOffset(0, 12), Size = UDim2.fromScale(1, 1), Text = text, FontFace = Fonts.Regular,
-            TextSize = 13, TextColor3 = Theme.Muted, TextTransparency = 1, TextTruncate = Enum.TextTruncate.None,
-            ZIndex = 202, Parent = statusClip,
+            Position = UDim2.fromOffset(0, 10), Size = UDim2.fromScale(1, 1), Text = text, FontFace = Fonts.Regular,
+            TextSize = 12, TextColor3 = Color3.fromRGB(152, 152, 158), TextTransparency = 1, ZIndex = 202, Parent = statusClip,
         })
         tween(status, { Position = UDim2.fromOffset(0, 0), TextTransparency = 0 }, 0.5, Enum.EasingStyle.Quint)
-        task.delay(0.05, fitWidth, 0.5)
+        if expanded and alive then
+            tween(pill, { Size = UDim2.fromOffset(islandWidth(), H) }, 0.55, Enum.EasingStyle.Quint)
+            layoutText(0.55)
+        end
     end
 
-    -- 1. 丸い点が上から少し弾んで降りてくる
-    tween(pill, { Position = UDim2.new(0.5, 0, 0, TOP + H / 2), BackgroundTransparency = 0.03 }, 0.55, Enum.EasingStyle.Back)
-    tween(ps, { Transparency = 0.82 }, 0.55)
-    tween(sheen, { BackgroundTransparency = 0 }, 0.55)
-    shadowAlpha(1, 0.55)
-    -- 2. 横に伸びてタブになり、中身がふわっと出る
-    task.delay(0.38, function()
+    -- 中身は最初は見えない (見えている時の透明度を fadeTree が覚える)
+    fadeTree(inner, 0, 0)
+
+    -- 1. 小さな島がふわっと現れる (少し弾む)
+    tween(pill, { Size = UDim2.fromOffset(CW, CH), BackgroundTransparency = 0 }, 0.45, Enum.EasingStyle.Back)
+    tween(ps, { Transparency = 0.86 }, 0.45)
+    -- 2. ライブアクティビティのように横と下へ広がり、中身が出る
+    local duration = l.Duration or 1.4
+    local steps = l.Steps or { l.Text or o.Subtitle or "preparing", "loading visuals", "almost there" }
+    statusW = measure(steps[1] or "", 12, Fonts.Regular)
+    task.delay(0.4, function()
         if not alive then return end
         expanded = true
-        tween(pill, { Size = UDim2.fromOffset(targetWidth(), H) }, 0.6, Enum.EasingStyle.Quint)
-        tween(inner, { GroupTransparency = 0 }, 0.5)
+        layoutText(0)
+        tween(pill, { Size = UDim2.fromOffset(islandWidth(), H) }, 0.6, Enum.EasingStyle.Quint)
+        tween(pc, { CornerRadius = UDim.new(0, H / 2) }, 0.6, Enum.EasingStyle.Quint)
+        task.delay(0.15, function() if alive then fadeTree(inner, 1, 0.4) end end)
     end)
 
-    local started = os.clock() + 0.45
-    -- 進み・% ・光・ロゴの息は毎フレーム (段階ごとにカクッと動かない)
+    local started = os.clock() + 0.55
+    local finished = false
+    -- 進み・% ・光・波・ロゴは毎フレーム (段階ごとにカクッと動かない)
     local loop = RunService.RenderStepped:Connect(function(dt)
         local now = os.clock()
         local p = math.clamp((now - started) / duration, 0, 1)
         local e = p < 0.5 and 4 * p * p * p or 1 - (-2 * p + 2) ^ 3 / 2 -- ゆっくり始まり、ゆっくり終わる
-        fill.Size = UDim2.fromScale(e, 1)
-        pct.Text = string.format("%d%%", math.floor(e * 100 + 0.5))
+        if not finished then
+            fill.Size = UDim2.fromScale(e, 1)
+            pct.Text = string.format("%d%%", math.floor(e * 100 + 0.5))
+        end
         barShine.Offset = Vector2.new(((now * 0.7) % 2) - 1, 0)
-        nameShine.Offset = Vector2.new(((now * 0.45) % 2.6) - 1.3, 0)
-        local breath = 0.5 + 0.5 * math.sin(now * 2.4)
-        glow.Size = UDim2.fromOffset(26 + 6 * breath, 26 + 6 * breath)
-        glow.BackgroundTransparency = 0.9 - 0.08 * breath
+        for i, b in ipairs(bars) do
+            local h = finished and 0.3 or (0.3 + 0.7 * math.abs(math.sin(now * (3.2 + i * 0.8) + i * 1.3)))
+            b.Size = UDim2.new(0, 3, b.Size.Y.Scale + (h - b.Size.Y.Scale) * math.min(dt * 14, 1), 0)
+        end
         if logo then logo.Rotation = logo.Rotation + dt * 40 end
     end)
 
     task.spawn(function()
-        task.wait(0.45)
-        for i, s in ipairs(steps) do
+        task.wait(0.55)
+        for _, s in ipairs(steps) do
             if self._destroyed then break end
             setStatus(s)
-            paintDots(i)
             task.wait(duration / #steps)
         end
-        loop:Disconnect()
         if self._destroyed then
             alive = false
-            follow:Disconnect()
+            loop:Disconnect()
             pill:Destroy()
-            shadowHolder:Destroy()
             return
         end
-        -- 3. できあがり: バーが緑に光り、ロゴがチェックに変わる
+        -- 3. できあがり: バーと波が緑になり、ロゴの上に緑の丸とチェックが出る
+        finished = true
         fill.Size = UDim2.fromScale(1, 1)
         pct.Text = "100%"
         tween(fill, { BackgroundColor3 = Theme.Success }, 0.25)
-        tween(glow, { BackgroundColor3 = Theme.Success, BackgroundTransparency = 0, Size = UDim2.fromOffset(28, 28) }, 0.3)
-        tween(logoScale, { Scale = 0.4 }, 0.2)
+        for _, b in ipairs(bars) do tween(b, { BackgroundColor3 = Theme.Success }, 0.25) end
+        tween(logoScale, { Scale = 0.6 }, 0.25)
+        tween(done, { BackgroundTransparency = 0 }, 0.2)
+        tween(doneScale, { Scale = 1 }, 0.45, Enum.EasingStyle.Back)
         iconTween(check, nil, 0, 0.2)
-        tween(checkScale, { Scale = 1 }, 0.45, Enum.EasingStyle.Back)
         setStatus(l.Ready or "ready")
-        for _, d in ipairs(stepDots) do tween(d, { BackgroundColor3 = Theme.Success, BackgroundTransparency = 0 }, 0.3) end
-        task.wait(0.55)
-        -- 4. タブがそのままウィンドウの場所と大きさへ広がり、中身と入れ替わる
+        task.wait(0.65)
+        -- 4. 島がそのまま下へ伸びて、ウィンドウの場所と大きさになる (色もウィンドウの色へ)
         alive = false
-        tween(inner, { GroupTransparency = 1 }, 0.2)
-        tween(sheen, { BackgroundTransparency = 1 }, 0.2)
+        fadeTree(inner, 0, 0.2)
         local s = self._sizeTarget * (self._fit or 1)
         local pos = self._posTarget or self._pos
-        tween(pill, { Position = UDim2.fromOffset(pos.X, pos.Y), Size = UDim2.fromOffset(s.X, s.Y) }, 0.6, Enum.EasingStyle.Quint)
+        tween(pill, {
+            Position = UDim2.fromOffset(pos.X, pos.Y - s.Y / 2), Size = UDim2.fromOffset(s.X, s.Y),
+            BackgroundColor3 = Theme.Background,
+        }, 0.6, Enum.EasingStyle.Quint)
         tween(pc, { CornerRadius = UDim.new(0, 18) }, 0.6, Enum.EasingStyle.Quint)
-        for _, sh in ipairs(shadows) do
-            local c = sh.f:FindFirstChildOfClass("UICorner")
-            if c then tween(c, { CornerRadius = UDim.new(0, 18) }, 0.6, Enum.EasingStyle.Quint) end
-        end
         task.wait(0.4)
         self._anim = 0.6
         self._animTarget = 1
         tween(pill, { BackgroundTransparency = 1 }, 0.3)
         tween(ps, { Transparency = 1 }, 0.3)
-        shadowAlpha(0, 0.3)
         task.wait(0.32)
-        follow:Disconnect()
+        loop:Disconnect()
         pill:Destroy()
-        shadowHolder:Destroy()
     end)
 end
 
