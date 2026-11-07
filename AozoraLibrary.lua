@@ -304,6 +304,30 @@ local function assetId(id)
     return nil
 end
 
+-- 固定のロゴ (キーの画面・読み込みのタブ・サイドバー・通知などすべてで使う)
+-- サムネイル (rbxthumb) で読むと、画像の ID でも decal の ID でも出る
+local LOGO_ASSET = "113611982917241"
+local function thumbOf(n) return "rbxthumb://type=Asset&id=" .. n .. "&w=420&h=420" end
+Lib.LogoId = thumbOf(LOGO_ASSET)
+Lib.IconId = Lib.LogoId
+-- 先に読み込んでおく (最初に出る画面でもすぐに表示されるように)
+task.spawn(function()
+    local probe = Instance.new("ImageLabel")
+    probe.Image = Lib.LogoId
+    pcall(function() ContentProvider:PreloadAsync({ probe }) end)
+    probe:Destroy()
+end)
+
+-- 読み込む候補: rbxassetid:// が失敗したらサムネイルで、サムネイルが失敗したら rbxassetid:// で試す
+local function imageCandidates(id)
+    local list = { id }
+    local n = id:match("^rbxassetid://(%d+)$")
+    if n then table.insert(list, thumbOf(n)) end
+    local t = id:match("^rbxthumb://.-id=(%d+)")
+    if t then table.insert(list, "rbxassetid://" .. t) end
+    return list
+end
+
 local function image(parent, id, size, pos, fallback, alpha)
     local holder = new("Frame", { Size = size, Position = pos or UDim2.new(), BackgroundTransparency = 1, Parent = parent })
     local fb = fallback and fallback(holder)
@@ -314,13 +338,23 @@ local function image(parent, id, size, pos, fallback, alpha)
         ScaleType = Enum.ScaleType.Fit, ZIndex = 2, Parent = holder,
     })
     task.spawn(function()
+        -- 候補を順に、それぞれ 2 回まで試す (通信が一瞬切れただけで桜のままにならないように)
         local ok = false
-        pcall(function()
-            ContentProvider:PreloadAsync({ img }, function(_, status)
-                ok = status == Enum.AssetFetchStatus.Success
-            end)
-        end)
-        if ok or img.IsLoaded then
+        for _, cand in ipairs(imageCandidates(id)) do
+            for try = 1, 2 do
+                if not img.Parent then return end
+                img.Image = cand
+                pcall(function()
+                    ContentProvider:PreloadAsync({ img }, function(_, status)
+                        ok = status == Enum.AssetFetchStatus.Success
+                    end)
+                end)
+                if ok or img.IsLoaded then ok = true break end
+                if try == 1 then task.wait(0.6) end
+            end
+            if ok then break end
+        end
+        if ok then
             tween(img, { ImageTransparency = alpha or 0 }, 0.4)
             if fb then
                 if fb:IsA("TextLabel") then tween(fb, { TextTransparency = 1 }, 0.3) end
@@ -619,18 +653,19 @@ function Lib:CreateWindow(o)
     end
 
     local header = new("Frame", { Name = "Header", Size = UDim2.new(1, 0, 0, 72), BackgroundTransparency = 1, Parent = sidebar })
-    -- ロゴ: Logo = 画像ID があればそれ、無ければ (読み込めるまで) 描いた桜
-    Lib.LogoId = assetId(o.Logo) or Lib.LogoId
-    Lib.IconId = assetId(o.Icon) or Lib.IconId or Lib.LogoId -- 背景付きのアイコン (通知・再表示ボタン)
+    -- ロゴ: いつも固定のロゴ (LOGO_ASSET)。読み込めるまでの間だけ描いた桜を出す
+    -- (Logo / Icon を渡しても変わらない。サイドバー・通知・再表示ボタン・キーの画面で同じロゴ)
+    Lib.LogoId = thumbOf(LOGO_ASSET)
+    Lib.IconId = Lib.LogoId
     local logoFallback
-    local logo = image(header, o.Logo, UDim2.fromOffset(36, 36), UDim2.fromOffset(18, 22), function(h)
+    local logo = image(header, Lib.LogoId, UDim2.fromOffset(36, 36), UDim2.fromOffset(18, 22), function(h)
         local f = sakuraLogo(h, 28, Theme.Accent)
         f.Position = UDim2.fromOffset(4, 4)
         logoFallback = f
         return f
     end)
     self._logo = logoFallback or logo -- 回すのは描いた桜だけ (画像のロゴは回さない)
-    self._logoImage = o.Logo ~= nil
+    self._logoImage = true
     self._title = label({
         Position = UDim2.fromOffset(60, 24), Size = UDim2.new(1, -70, 0, 22), Text = o.Name or "Aozora",
         FontFace = Fonts.Display, TextSize = 21, Parent = header,
@@ -1006,70 +1041,165 @@ function Window:_startLoop()
     end)
 end
 
--- ---- 読み込みカード → ウィンドウへ形を変えて開く ----
+-- ---- 読み込み: 画面の上にカプセルのタブが降りてきて、終わるとそのままウィンドウへ形を変えて開く ----
+--   [ロゴ  名前 · 今の段階            (discord) | 64% ]
+--   下の縁に細い進みのバー。段階の文字は下から浮かんで入れ替わり、幅もなめらかに伸び縮みする
 function Window:_loading(l, o)
-    local card = new("Frame", {
-        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(300, 104),
-        BackgroundColor3 = Theme.Background, BackgroundTransparency = 1, Parent = self.Gui,
+    local H = 44
+    local TOP = 18
+    local pill = new("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, -H), Size = UDim2.fromOffset(H, H),
+        BackgroundColor3 = Theme.Background, BackgroundTransparency = 1, ZIndex = 200, Parent = self.Gui,
     })
-    local cc = corner(card, 14)
-    local cs = stroke(card, Theme.Stroke, 1)
-    local inner = new("CanvasGroup", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, GroupTransparency = 1, Parent = card })
-    local logo, status
-    if o.Banner then
-        -- バナー画像があれば上に大きく出す (読み込めるまでは名前の文字)
-        card.Size = UDim2.fromOffset(340, 136)
-        image(inner, o.Banner, UDim2.new(1, -40, 0, 74), UDim2.fromOffset(20, 10), function(h)
-            return label({ Size = UDim2.fromScale(1, 1), Text = l.Title or o.Name or "Aozora", FontFace = Fonts.Display,
-                TextSize = 26, TextXAlignment = Enum.TextXAlignment.Center, Parent = h })
-        end)
-        logo = new("Frame", { Size = UDim2.fromOffset(0, 0), BackgroundTransparency = 1, Parent = inner })
-        status = label({ Position = UDim2.fromOffset(22, 88), Size = UDim2.new(1, -44, 0, 16), Text = l.Text or o.Subtitle or "loading",
-            FontFace = Fonts.Regular, TextSize = 12, TextColor3 = Theme.Muted, TextXAlignment = Enum.TextXAlignment.Center, Parent = inner })
-    else
-        -- ロゴ: CreateWindow の Logo があればその画像 (読み込めるまでは描いた桜。回すのは桜だけ)
-        image(inner, Lib.LogoId, UDim2.fromOffset(34, 34), UDim2.fromOffset(20, 20), function(h)
-            logo = sakuraLogo(h, 30, Theme.Accent)
-            logo.Position = UDim2.fromOffset(2, 2)
-            return logo
-        end)
-        label({ Position = UDim2.fromOffset(64, 20), Size = UDim2.new(1, -80, 0, 22), Text = l.Title or o.Name or "Aozora", FontFace = Fonts.Display, TextSize = 20, Parent = inner })
-        status = label({ Position = UDim2.fromOffset(64, 42), Size = UDim2.new(1, -80, 0, 16), Text = l.Text or o.Subtitle or "loading", FontFace = Fonts.Regular, TextSize = 13, TextColor3 = Theme.Muted, Parent = inner })
-    end
-    local track = new("Frame", { Position = UDim2.new(0, 22, 1, -24), Size = UDim2.new(1, -44, 0, 4), BackgroundColor3 = Theme.Surface3, BorderSizePixel = 0, Parent = inner })
-    corner(track, UDim.new(1, 0))
-    local fill = new("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, Parent = track })
-    corner(fill, UDim.new(1, 0))
+    local pc = corner(pill, UDim.new(0, H / 2))
+    local ps = stroke(pill, Color3.new(1, 1, 1), 1)
+    -- 中身はまとめてフェードさせる (角からはみ出さないよう、中も丸める)
+    local inner = new("CanvasGroup", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, GroupTransparency = 1, ZIndex = 201, Parent = pill })
+    corner(inner, UDim.new(0, H / 2))
 
-    tween(card, { BackgroundTransparency = 0 }, 0.35)
-    tween(cs, { Transparency = 0 }, 0.35)
-    tween(inner, { GroupTransparency = 0 }, 0.35)
+    -- 左: ロゴ / 名前 / 点 / 今の段階
+    local row = new("Frame", {
+        AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 0), Size = UDim2.fromOffset(0, H),
+        AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1, ZIndex = 202, Parent = inner,
+    })
+    new("UIListLayout", {
+        FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center,
+        Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder, Parent = row,
+    })
+    local logo
+    local logoHolder = image(row, Lib.LogoId, UDim2.fromOffset(24, 24), nil, function(h)
+        logo = sakuraLogo(h, 22, Theme.Accent)
+        logo.Position = UDim2.fromOffset(1, 1)
+        return logo
+    end)
+    logoHolder.LayoutOrder = 1
+    logoHolder.ZIndex = 202
+    local name = label({
+        Size = UDim2.fromOffset(0, H), AutomaticSize = Enum.AutomaticSize.X, Text = l.Title or o.Name or "Aozora",
+        FontFace = Fonts.Bold, TextSize = 14, TextTruncate = Enum.TextTruncate.None, LayoutOrder = 2, ZIndex = 202, Parent = row,
+    })
+    local dot = new("Frame", { Size = UDim2.fromOffset(3, 3), BackgroundColor3 = Theme.Muted, BorderSizePixel = 0, LayoutOrder = 3, ZIndex = 202, Parent = row })
+    corner(dot, UDim.new(1, 0))
+    -- 段階の文字: 入れ替わる時に上下に動くので、切り抜きの枠に入れる
+    local statusClip = new("Frame", {
+        Size = UDim2.fromOffset(60, H), BackgroundTransparency = 1, ClipsDescendants = true, LayoutOrder = 4, ZIndex = 202, Parent = row,
+    })
+    local status = label({
+        Size = UDim2.fromScale(1, 1), Text = "", FontFace = Fonts.Regular, TextSize = 13, TextColor3 = Theme.Muted,
+        TextTruncate = Enum.TextTruncate.None, ZIndex = 202, Parent = statusClip,
+    })
+
+    -- 右: (Discord) | 何 %
+    local right = new("Frame", {
+        AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -14, 0.5, 0), Size = UDim2.fromOffset(0, H),
+        AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1, ZIndex = 202, Parent = inner,
+    })
+    new("UIListLayout", {
+        FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center,
+        HorizontalAlignment = Enum.HorizontalAlignment.Right, Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder, Parent = right,
+    })
+    local invite = type(o.Discord) == "table" and o.Discord.Enabled ~= false and o.Discord.Invite
+    if invite and hasIcon("discord") then
+        local b = new("TextButton", {
+            Size = UDim2.fromOffset(26, 26), BackgroundColor3 = Theme.Surface2, BackgroundTransparency = 1, Text = "",
+            AutoButtonColor = false, LayoutOrder = 1, ZIndex = 203, Parent = right,
+        })
+        corner(b, UDim.new(1, 0))
+        local ic = icon(b, "discord", 15, Theme.Muted, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = 204 })
+        b.MouseEnter:Connect(function() tween(b, { BackgroundTransparency = 0 }, 0.2) iconTween(ic, BRAND_COLOR.discord or Theme.Text, nil, 0.2) end)
+        b.MouseLeave:Connect(function() tween(b, { BackgroundTransparency = 1 }, 0.3) iconTween(ic, Theme.Muted, nil, 0.3) end)
+        b.MouseButton1Click:Connect(function() Lib:JoinDiscord(invite) end)
+        new("Frame", { Size = UDim2.fromOffset(1, 16), BackgroundColor3 = Theme.Stroke, BorderSizePixel = 0, LayoutOrder = 2, ZIndex = 202, Parent = right })
+    end
+    local pct = label({
+        Size = UDim2.fromOffset(34, H), Text = "0%", FontFace = Fonts.Medium, TextSize = 12, TextColor3 = Theme.Muted,
+        TextXAlignment = Enum.TextXAlignment.Right, LayoutOrder = 3, ZIndex = 202, Parent = right,
+    })
+
+    -- 下の縁の細い進みのバー (光が流れる)
+    local track = new("Frame", {
+        AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -5), Size = UDim2.new(1, -40, 0, 2),
+        BackgroundColor3 = Theme.Surface3, BackgroundTransparency = 0.3, BorderSizePixel = 0, ZIndex = 202, Parent = inner,
+    })
+    corner(track, UDim.new(1, 0))
+    local fill = new("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, ZIndex = 203, Parent = track })
+    corner(fill, UDim.new(1, 0))
+    local shine = new("UIGradient", {
+        Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Theme.Accent), ColorSequenceKeypoint.new(0.45, Theme.Accent),
+            ColorSequenceKeypoint.new(0.5, Theme.AccentSoft), ColorSequenceKeypoint.new(0.55, Theme.Accent),
+            ColorSequenceKeypoint.new(1, Theme.Accent),
+        }),
+        Parent = fill,
+    })
+
+    -- 幅: 中身の幅 + 余白へ、なめらかに合わせる
+    local function fitWidth(t)
+        -- (タブは Gui の直下なので UI の大きさの UIScale は掛かっていない。AbsoluteSize がそのまま幅)
+        local w = math.floor(row.AbsoluteSize.X + right.AbsoluteSize.X + 10 + 14 + 26)
+        w = math.clamp(w, 200, 520)
+        tween(pill, { Size = UDim2.fromOffset(w, H) }, t or 0.5, Enum.EasingStyle.Quint)
+    end
+    -- 段階の文字を入れ替える: 前の文字は上へ抜け、新しい文字は下から浮かぶ
+    local function setStatus(text)
+        local tb = game:GetService("TextService"):GetTextSize(text, 13, Enum.Font.Gotham, Vector2.new(1000, H))
+        statusClip.Size = UDim2.fromOffset(math.max(tb.X + 12, 20), H)
+        local old = status
+        tween(old, { Position = UDim2.fromOffset(0, -10), TextTransparency = 1 }, 0.2, Enum.EasingStyle.Quint)
+        task.delay(0.2, function() old:Destroy() end)
+        status = label({
+            Position = UDim2.fromOffset(0, 10), Size = UDim2.fromScale(1, 1), Text = text, FontFace = Fonts.Regular,
+            TextSize = 13, TextColor3 = Theme.Muted, TextTransparency = 1, TextTruncate = Enum.TextTruncate.None,
+            ZIndex = 202, Parent = statusClip,
+        })
+        tween(status, { Position = UDim2.fromOffset(0, 0), TextTransparency = 0 }, 0.45, Enum.EasingStyle.Quint)
+        task.defer(fitWidth, 0.45)
+    end
+
+    -- 降りてくる: 丸い点から横に伸びながら、上からすっと入る
+    tween(pill, { Position = UDim2.new(0.5, 0, 0, TOP + H / 2), BackgroundTransparency = 0.04 }, 0.6, Enum.EasingStyle.Quint)
+    tween(ps, { Transparency = 0.88 }, 0.6)
+    task.delay(0.12, function() tween(inner, { GroupTransparency = 0 }, 0.45) end)
+    task.defer(fitWidth, 0.7)
 
     local duration = l.Duration or 1.4
-    local steps = l.Steps or { "preparing", "loading visuals", "almost there" }
+    local steps = l.Steps or { l.Text or o.Subtitle or "preparing", "loading visuals", "almost there" }
+    local started = os.clock() + 0.25
+    -- 進み・% ・光・ロゴの回転は毎フレーム (段階ごとにカクッと動かない)
+    local conn = RunService.RenderStepped:Connect(function(dt)
+        local p = math.clamp((os.clock() - started) / duration, 0, 1)
+        local e = p < 0.5 and 4 * p * p * p or 1 - (-2 * p + 2) ^ 3 / 2 -- ゆっくり始まり、ゆっくり終わる
+        fill.Size = UDim2.fromScale(e, 1)
+        pct.Text = string.format("%d%%", math.floor(e * 100 + 0.5))
+        shine.Offset = Vector2.new(((os.clock() * 0.6) % 2) - 1, 0)
+        if logo then logo.Rotation = logo.Rotation + dt * 40 end
+    end)
+
     task.spawn(function()
-        tween(fill, { Size = UDim2.fromScale(1, 1) }, duration, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
-        for i, s in ipairs(steps) do
-            status.Text = s
-            for _ = 1, 10 do
-                logo.Rotation = logo.Rotation + 3
-                task.wait(duration / #steps / 10)
-            end
-            local _ = i
+        task.wait(0.25)
+        for _, s in ipairs(steps) do
+            if self._destroyed then break end
+            setStatus(s)
+            task.wait(duration / #steps)
         end
-        if self._destroyed then card:Destroy() return end
-        -- カードがそのままウィンドウの大きさへ広がり、中身と入れ替わる
-        tween(inner, { GroupTransparency = 1 }, 0.18)
+        conn:Disconnect()
+        if self._destroyed then pill:Destroy() return end
+        fill.Size = UDim2.fromScale(1, 1)
+        pct.Text = "100%"
+        task.wait(0.15)
+        -- タブがそのままウィンドウの場所と大きさへ広がり、中身と入れ替わる
+        tween(inner, { GroupTransparency = 1 }, 0.2)
         local s = self._sizeTarget * (self._fit or 1)
-        tween(card, { Size = UDim2.fromOffset(s.X, s.Y) }, 0.5, Enum.EasingStyle.Quint)
-        tween(cc, { CornerRadius = UDim.new(0, 18) }, 0.5, Enum.EasingStyle.Quint)
-        task.wait(0.32)
+        local pos = self._posTarget or self._pos
+        tween(pill, { Position = UDim2.fromOffset(pos.X, pos.Y), Size = UDim2.fromOffset(s.X, s.Y) }, 0.6, Enum.EasingStyle.Quint)
+        tween(pc, { CornerRadius = UDim.new(0, 18) }, 0.6, Enum.EasingStyle.Quint)
+        task.wait(0.4)
         self._anim = 0.6
         self._animTarget = 1
-        tween(card, { BackgroundTransparency = 1 }, 0.3)
-        tween(cs, { Transparency = 1 }, 0.3)
+        tween(pill, { BackgroundTransparency = 1 }, 0.3)
+        tween(ps, { Transparency = 1 }, 0.3)
         task.wait(0.32)
-        card:Destroy()
+        pill:Destroy()
     end)
 end
 
@@ -3322,9 +3452,9 @@ function Window:_buildHome(h)
     new("UIGradient", { Color = ColorSequence.new(rgb(255, 255, 255), rgb(255, 214, 230)), Rotation = 20, Parent = hero })
     hero.ClipsDescendants = true
     -- 右側に大きなロゴを薄く敷く
-    if h.Logo or Lib.LogoId then
+    if Lib.LogoId then
         -- カードの中に収める (はみ出すと丸い角の外に四角く出る)
-        image(hero, h.Logo or Lib.LogoId, UDim2.fromOffset(60, 60), UDim2.new(1, -78, 0.5, -30), nil, 0.8)
+        image(hero, Lib.LogoId, UDim2.fromOffset(60, 60), UDim2.new(1, -78, 0.5, -30), nil, 0.8)
     end
     local avatar = new("ImageLabel", {
         Position = UDim2.fromOffset(16, 15), Size = UDim2.fromOffset(48, 48), BackgroundColor3 = Theme.Surface3,
@@ -3945,18 +4075,24 @@ function Window:_discordPrompt(d)
         local ok, exists = pcall(isfile, mark)
         if ok and exists then return end
     end
+    -- 参加しても、断っても (Later / 外を押して閉じる)、次からは出さない。
+    -- 断った人にだけまた出したい時は RememberDecline = false
+    local function remember(how)
+        if d.RememberJoins == false or (how == "declined" and d.RememberDecline == false) then return end
+        if type(writefile) ~= "function" then return end
+        ensureFolder(folderOf(self))
+        pcall(writefile, mark, how)
+    end
     self:Dialog({
         Title = d.Title or "join our discord",
         Content = d.Text or ("discord.gg/" .. code),
+        OnCancel = function() remember("declined") end,
         Buttons = {
-            { Title = d.LaterText or "Later" },
+            { Title = d.LaterText or "Later", Callback = function() remember("declined") end },
             { Title = d.JoinText or "Join", Variant = "Primary", Callback = function()
                 Lib:JoinDiscord(code)
                 self:Notify({ Title = "discord", Content = "discord.gg/" .. code .. " copied", Type = "Success", Duration = 3 })
-                if d.RememberJoins ~= false and type(writefile) == "function" then
-                    ensureFolder(folderOf(self))
-                    pcall(writefile, mark, "joined")
-                end
+                remember("joined")
             end },
         },
     })
@@ -4087,7 +4223,7 @@ function Window:_keySystem(o)
 
     -- 見出し
     local head = row(1, 40)
-    local logo = image(head, ks.Logo or Lib.LogoId, UDim2.fromOffset(36, 36), UDim2.fromOffset(0, 2), function(h)
+    local logo = image(head, Lib.LogoId, UDim2.fromOffset(36, 36), UDim2.fromOffset(0, 2), function(h) -- 固定のロゴ
         local f = sakuraLogo(h, 26, Theme.Accent)
         f.Position = UDim2.fromOffset(5, 5)
         return f
