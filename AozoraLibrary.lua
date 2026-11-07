@@ -1164,12 +1164,20 @@ function Window:_bindKeys()
             self:OpenPalette()
             return
         end
-        if processed then return end
-        for _, kb in ipairs(self._keybinds) do kb:_down(input.KeyCode) end
+        -- (processed は見ない: ゲームが同じキーを使っていると processed になり、割り当てたキーが効かなくなるため。
+        --  チャットなどの文字入力中は、上の GetFocusedTextBox で止めている)
+        for _, kb in ipairs(self._keybinds) do
+            if not kb._destroyed then -- 消した要素はキーでも動かさない
+                local ok, err = pcall(kb._down, kb, input.KeyCode)
+                if not ok then warn("[Aozora] keybind: " .. tostring(err)) end
+            end
+        end
     end))
     table.insert(self._conns, UserInputService.InputEnded:Connect(function(input)
         if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
-        for _, kb in ipairs(self._keybinds) do kb:_up(input.KeyCode) end
+        for _, kb in ipairs(self._keybinds) do
+            if not kb._destroyed then pcall(kb._up, kb, input.KeyCode) end
+        end
     end))
 end
 
@@ -1586,6 +1594,25 @@ local function card(tab, height, o)
     return f, title, desc, s, tracked
 end
 
+-- 右側の部品 (選んだ文字・押したキー・打った文字で幅が変わる札や入力欄) の実際の幅に合わせて、
+-- 名前と説明の幅を詰める。部品が伸びても文字の上に重ならない
+--   edge     = カードの右端から部品の右端まで + 文字との間 (px)
+--   minRight = 部品が短い時も最低これだけは空ける (アイコンの分は自動で足す)
+local function fitBeside(tab, title, desc, tracked, part, edge, minRight)
+    local w = tab.Window
+    local function fit()
+        if not part.Parent then return end
+        -- AbsoluteSize は UI の大きさとカードの押し込み (UIScale) を含むので、元の大きさに戻して測る
+        local sc = math.max(w.Scale.Scale * ((tracked.scale and tracked.scale.Scale) or 1), 0.01)
+        local right = math.max(minRight or 0, part.AbsoluteSize.X / sc + edge) + tracked.indent
+        title.Size = UDim2.new(1, -right, 0, title.Size.Y.Offset)
+        if desc then desc.Size = UDim2.new(1, -right, 0, desc.Size.Y.Offset) end
+    end
+    part:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+    task.defer(fit)
+    return fit
+end
+
 local function baseMethods(el, f, title, desc, tracked)
     function el:SetTitle(t)
         title.Text = t
@@ -1632,6 +1659,7 @@ local function baseMethods(el, f, title, desc, tracked)
         end
     end
     function el:Destroy()
+        el._destroyed = true
         if el.Flag and Lib.Flags[el.Flag] == el then Lib.Flags[el.Flag] = nil end
         f:Destroy()
     end
@@ -2032,7 +2060,21 @@ function Tab:CreateToggle(o)
     local w = self.Window
     local compact = self._compact
     local chip, cs
+    -- 札の幅に合わせて、名前と説明の幅を詰める
+    -- (アイコンの分も足す。札の文字が「V」でも「LeftShift」でも重ならない)
+    local baseRight = (compact and o._right) or 150
+    local function fit(t)
+        if not chip then return end
+        local cw = chip.AbsoluteSize.X / math.max(w.Scale.Scale, 0.01)
+        local right = math.max(baseRight, 64 + cw + 10) + tracked.indent
+        for _, lbl in ipairs({ title, desc }) do
+            local goal = UDim2.new(1, -right, 0, lbl.Size.Y.Offset)
+            if t and t > 0 then tween(lbl, { Size = goal }, t) else lbl.Size = goal end
+        end
+    end
     local function listen()
+        -- ほかの札がキーを待っていたら、そちらは取り消す (「...」のまま残らないように)
+        if w._listening then w._listening(Enum.KeyCode.Escape) end
         chip.Text = "..."
         tween(cs, { Color = Theme.Accent }, 0.15)
         w._listening = function(k)
@@ -2058,7 +2100,9 @@ function Tab:CreateToggle(o)
         -- 札はふわっと出す
         tween(chip, { BackgroundTransparency = 0, TextTransparency = 0 }, 0.25)
         tween(cs, { Transparency = 0 }, 0.25)
-        tween(title, { Size = UDim2.new(1, compact and -124 or -170, 0, title.Size.Y.Offset) }, 0.25)
+        -- 札の幅が変わったら (キーの名前・UI の大きさ) 詰め直す
+        chip:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() fit(0.15) end)
+        fit(0.25)
         table.insert(w._keybinds, el)
         chip.MouseButton1Click:Connect(listen)
     end
@@ -2448,9 +2492,10 @@ end
 local function roundTo(v, step)
     if not step or step <= 0 then return v end
     local r = math.floor(v / step + 0.5) * step
-    local s = tostring(step)
-    local dec = s:find("%.") and (#s - s:find("%.")) or 0
-    return tonumber(string.format("%." .. math.min(dec, 6) .. "f", r))
+    -- 小数の桁: 0.1 → 1 桁、0.25 → 2 桁、1e-05 → 5 桁 (tostring が 1e-05 になる時も数える)
+    local dec = 0
+    while dec < 6 and math.abs(step * 10 ^ dec - math.floor(step * 10 ^ dec + 0.5)) > 1e-9 do dec += 1 end
+    return tonumber(string.format("%." .. dec .. "f", r))
 end
 
 function Tab:CreateSlider(o)
@@ -2473,6 +2518,7 @@ function Tab:CreateSlider(o)
     corner(chip, 6)
     local chipStroke = stroke(chip, Theme.Stroke)
     pad(chip, 8, 8, 0, 0)
+    fitBeside(self, title, desc, tracked, chip, 14 + 10, self._compact and 80 or 110)
 
     -- iOS のスライダー: 太めのバーに白い丸いつまみ。つかんでいる間はつまみが少し大きくなる
     local track = new("Frame", {
@@ -2580,6 +2626,7 @@ function Tab:CreateDropdown(o)
     stroke(chip, Theme.Stroke)
     pad(chip, 9, 9, 0, 0)
     new("UISizeConstraint", { MaxSize = Vector2.new(self._compact and 96 or 180, 24), Parent = chip })
+    fitBeside(self, title, desc, tracked, chip, 36 + 10, (self._compact and o._right) or 150)
     local chev = icon(f, "chevron_right", 13, Theme.Muted, {
         AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -20, 0, base / 2), Rotation = 90,
     })
@@ -2741,6 +2788,7 @@ function Tab:CreateInput(o)
     local bs = stroke(box, Theme.Stroke)
     pad(box, 10, 10, 0, 0)
     new("UISizeConstraint", { MinSize = Vector2.new(self._compact and 64 or 80, 26), MaxSize = Vector2.new(self._compact and 110 or 220, 26), Parent = box })
+    fitBeside(self, title, desc, tracked, box, 12 + 10, (self._compact and o._right) or 150)
 
     local el = {}
     baseMethods(el, f, title, desc, tracked)
@@ -2778,6 +2826,7 @@ function Tab:CreateKeybind(o)
     local cs = stroke(chip, Theme.Stroke)
     pad(chip, 10, 10, 0, 0)
     new("UISizeConstraint", { MinSize = Vector2.new(46, 26), Parent = chip })
+    fitBeside(self, title, desc, tracked, chip, 12 + 10, (self._compact and o._right) or 150)
 
     local w = self.Window
     local el = {
@@ -2793,6 +2842,8 @@ function Tab:CreateKeybind(o)
     end
     function el:Get() return el.Value end
     function el:_down(k)
+        -- ロック中・隠している間はキーでも動かさない
+        if el.Locked or el.Visible == false then return end
         if el.Value and k == el.Value then
             el._pressedAt = os.clock()
             if o.Mode == "Hold" then
@@ -2813,7 +2864,9 @@ function Tab:CreateKeybind(o)
 
     local pulse
     chip.MouseButton1Click:Connect(function()
-        if el.Listening then return end
+        if el.Listening or el.Locked then return end
+        -- ほかの札がキーを待っていたら、そちらは取り消す (「...」のまま残らないように)
+        if w._listening then w._listening(Enum.KeyCode.Escape) end
         el.Listening = true
         chip.Text = "..."
         tween(cs, { Color = Theme.Accent }, 0.15)
@@ -2887,13 +2940,17 @@ function Tab:CreateStepper(o)
     end
     function el:Get() return el.Value end
     -- 押しっぱなしで 0.4 秒後から連続で動く
+    -- (素早く 2 回押した時に連続の処理が 2 本走らないよう、押すたびに番号を変える)
     local function hold(b, dir)
-        local held = false
+        local held, token = false, 0
         b.MouseButton1Down:Connect(function()
+            if el.Locked then return end
             held = true
+            token += 1
+            local my = token
             el:Set(el.Value + step * dir)
             task.delay(0.4, function()
-                while held do
+                while held and token == my and f.Parent do
                     el:Set(el.Value + step * dir)
                     task.wait(0.06)
                 end
@@ -4941,21 +4998,33 @@ end
 function Window:SaveConfig(name)
     if type(writefile) ~= "function" then return false, "writefile unavailable" end
     local folder, path = cfgPath(self, name)
-    if type(isfolder) == "function" and not isfolder(folder) and type(makefolder) == "function" then makefolder(folder) end
+    ensureFolder(folder)
     local data = {}
     for flag, el in pairs(self.Flags) do
-        local v = el:Get()
-        if typeof(v) == "EnumItem" then v = { key = v.Name } end
-        data[flag] = v
+        -- 1 つの値が読めなくても、他は保存する
+        local okGet, v = pcall(el.Get, el)
+        if okGet then
+            -- JSON にできない形は、読み込める形に直す (Color3 は色の要素と同じ { R, G, B })
+            if typeof(v) == "EnumItem" then v = { key = v.Name }
+            elseif typeof(v) == "Color3" then v = { R = v.R, G = v.G, B = v.B }
+            elseif typeof(v) == "Instance" or type(v) == "function" or type(v) == "userdata" then v = nil end
+            if type(v) == "number" and v ~= v then v = nil end -- NaN
+            data[flag] = v
+        else
+            warn("[Aozora] config " .. tostring(flag) .. ": " .. tostring(v))
+        end
     end
-    local ok, err = pcall(writefile, path, HttpService:JSONEncode(data))
+    local okJson, json = pcall(HttpService.JSONEncode, HttpService, data)
+    if not okJson then return false, json end
+    local ok, err = pcall(writefile, path, json)
     return ok, err
 end
 
 function Window:LoadConfig(name, skipCallbacks)
     if type(readfile) ~= "function" or type(isfile) ~= "function" then return false, "readfile unavailable" end
     local _, path = cfgPath(self, name)
-    if not isfile(path) then return false, "no config" end
+    local okF, exists = pcall(isfile, path)
+    if not (okF and exists) then return false, "no config" end
     local ok, data = pcall(function() return HttpService:JSONDecode(readfile(path)) end)
     if not ok or type(data) ~= "table" then return false, "bad config" end
     self._loadingConfig = true
