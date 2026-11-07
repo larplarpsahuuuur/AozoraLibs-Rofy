@@ -1021,12 +1021,15 @@ function Window:_startLoop()
             self._wheelAction = name
         end
 
-        -- 開いている間はマウスを解放する (ゲーム側のカメラがマウスを中央に固定するため)
-        if self.Open and a > 0.5 then
+        -- 開いている間はマウスを解放する (一人称・シフトロックでもメニューを触れるように)。
+        -- ただし右クリックを押している間は何もしない: Roblox は右クリックの間だけマウスを固定して視点を回すので、
+        -- ここで解放し続けると、メニューを開いている間に視点が動かせなくなる
+        local turning = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+        if self.Open and a > 0.5 and not turning then
             UserInputService.MouseBehavior = Enum.MouseBehavior.Default
             UserInputService.MouseIconEnabled = true
         end
-        self._modal.Modal = self.Open
+        self._modal.Modal = self.Open and not turning
 
         local now = os.clock()
         -- 開いている間だけ背景をぼかす (すりガラスの感じ。設定で切れる)
