@@ -307,6 +307,9 @@ end
 -- 固定のロゴ (キーの画面・読み込みのタブ・サイドバー・通知などすべてで使う)
 -- サムネイル (rbxthumb) で読むと、画像の ID でも decal の ID でも出る
 local LOGO_ASSET = "113611982917241"
+-- 固定の Discord サーバー (読み込みのタブのボタン・キーの画面・自動の招待で使う)
+local DISCORD_INVITE = "8ywjTTpqaa"
+Lib.DiscordInvite = DISCORD_INVITE
 local function thumbOf(n) return "rbxthumb://type=Asset&id=" .. n .. "&w=420&h=420" end
 Lib.LogoId = thumbOf(LOGO_ASSET)
 Lib.IconId = Lib.LogoId
@@ -574,6 +577,12 @@ function Lib:CreateWindow(o)
     end
     if o.Logo == nil and assetId(o.Icon) then o.Logo = o.Icon end
     if not assetId(o.Icon) then o.Icon = nil end
+    -- Discord はいつも固定のサーバー (DISCORD_INVITE)。Discord = { Enabled = false } の時だけ使わない
+    do
+        local d = type(o.Discord) == "table" and o.Discord or {}
+        d.Invite = DISCORD_INVITE
+        o.Discord = d
+    end
     if o.Theme ~= nil then Lib:SetTheme(o.Theme) end
     if o.IconSheet ~= nil then Lib.IconSheet = assetId(o.IconSheet) end
     setupIcons(o)
@@ -827,10 +836,11 @@ function Lib:CreateWindow(o)
         self:_loading(type(loading) == "table" and loading or {}, o)
     end
     self:_extras(o)
-    if type(o.Discord) == "table" and o.Discord.Enabled ~= false and o.Discord.Invite then
-        -- 開き終わってから、参加のお誘いを出す
+    if o.Discord.Enabled ~= false then
+        -- 開き終わってから: Discord アプリで招待を自動で開く (アプリが無い時は、参加のお誘いの画面)
         task.delay((type(loading) == "table" and loading.Duration or 1.4) + 1.2, function()
-            if not self._destroyed then self:_discordPrompt(o.Discord) end
+            if self._destroyed then return end
+            if o.Discord.AutoJoin == false then self:_discordPrompt(o.Discord) else self:_discordAutoJoin(o.Discord) end
         end)
     end
     if o.KeybindList then
@@ -4067,6 +4077,49 @@ local function ensureFolder(folder)
     end
 end
 
+-- Discord アプリ (PC で起動している物) に、招待の画面を開いてもらう。開けたら true
+--   アプリは 6463〜6472 のどれかの番号で待っているので、順に試す
+--   (参加は本人がアプリで「参加」を押す。アカウントのトークンを使って勝手に参加させることはしない)
+local function openInviteInApp(code)
+    if type(httpRequest) ~= "function" then return false end
+    for port = 6463, 6472 do
+        local ok, res = pcall(httpRequest, {
+            Url = "http://127.0.0.1:" .. port .. "/rpc?v=1", Method = "POST",
+            Headers = { ["Content-Type"] = "application/json", Origin = "https://discord.com" },
+            Body = HttpService:JSONEncode({ cmd = "INVITE_BROWSER", nonce = HttpService:GenerateGUID(false), args = { code = code } }),
+            Timeout = 2,
+        })
+        local status = ok and type(res) == "table" and tonumber(res.StatusCode or res.Status) or 0
+        if status >= 200 and status < 300 then return true end
+    end
+    return false
+end
+
+-- 初めて読み込んだ時に、固定のサーバーの招待を Discord アプリで自動で開く (2 回目からは何もしない)
+--   アプリが起動していない・executor が通信できない時は、参加のお誘いの画面にする
+function Window:_discordAutoJoin(d)
+    local code = inviteCode(d.Invite)
+    if code == "" then return end
+    local mark = folderOf(self) .. "/discord_" .. code:gsub("[^%w]", "") .. ".txt"
+    if d.RememberJoins ~= false and type(isfile) == "function" then
+        local ok, exists = pcall(isfile, mark)
+        if ok and exists then return end
+    end
+    task.spawn(function()
+        local link = "https://discord.gg/" .. code
+        if type(setclipboard) == "function" then pcall(setclipboard, link) end
+        if openInviteInApp(code) then
+            self:Notify({ Title = "discord", Content = "Discord アプリで招待を開きました (リンクもコピー済み)", Type = "Success", Duration = 5 })
+            if d.RememberJoins ~= false and type(writefile) == "function" then
+                ensureFolder(folderOf(self))
+                pcall(writefile, mark, "opened")
+            end
+        elseif not self._destroyed then
+            self:_discordPrompt(d)
+        end
+    end)
+end
+
 function Window:_discordPrompt(d)
     local code = inviteCode(d.Invite)
     if code == "" then return end
@@ -4456,7 +4509,7 @@ function Window:_keySystem(o)
     end
 
     -- 右上: discord / 閉じる
-    local invite = ks.Discord or (type(o.Discord) == "table" and o.Discord.Invite)
+    local invite = ks.Discord ~= false and DISCORD_INVITE or nil -- 固定のサーバー (Discord = false で出さない)
     if invite then
         toolButton("discord", 1, function()
             Lib:JoinDiscord(invite)
